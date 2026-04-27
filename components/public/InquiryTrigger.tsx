@@ -1,13 +1,13 @@
 'use client'
- 
-import { useState, useEffect } from 'react'
 
+import { useState } from 'react'
 import InquiryForm from './InquiryForm'
 import LoginRequiredDialog from './LoginRequiredDialog'
 import { Button } from '@/components/ui/button'
 import { MessageCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
- 
+import { useAuth } from '@/hooks/use-auth'
+
 interface InquiryTriggerProps {
   vendorId: string
   listingId: string | null
@@ -22,7 +22,7 @@ interface InquiryTriggerProps {
   className?: string
   productImage?: string | null
 }
- 
+
 export default function InquiryTrigger({
   vendorId,
   listingId,
@@ -39,55 +39,21 @@ export default function InquiryTrigger({
 }: InquiryTriggerProps) {
   const [showInquiryForm, setShowInquiryForm] = useState(false)
   const [showLoginPrompt, setShowLoginPrompt] = useState(false)
-  const [hasSession, setHasSession] = useState<boolean | null>(null)
-  
-  useEffect(() => {
-    async function checkSession() {
-      try {
-        const res = await fetch('/api/user/me')
-        if (res.ok) {
-          const user = await res.json()
-          setHasSession(!!user?.id)
-        } else {
-          setHasSession(false)
-        }
-      } catch {
-        setHasSession(false)
-      }
-    }
-    checkSession()
-  }, [])
- 
+  const { isAuthenticated, loading } = useAuth()
+
   const handleTrigger = async () => {
-    // If we don't know the session yet, check it now
-    if (hasSession === null) {
-      try {
-        const res = await fetch('/api/user/me')
-        let isAuthed = false
-        if (res.ok) {
-          const user = await res.json()
-          isAuthed = !!user?.id
-        }
-        setHasSession(isAuthed)
-        if (!isAuthed) {
-          setShowLoginPrompt(true)
-        } else {
-          setShowInquiryForm(true)
-        }
-      } catch {
-        setHasSession(false)
-        setShowLoginPrompt(true)
-      }
+    if (loading) {
+      // Still checking authentication
       return
     }
-
-    if (hasSession === false) {
+    
+    if (!isAuthenticated) {
       setShowLoginPrompt(true)
     } else {
       setShowInquiryForm(true)
     }
   }
- 
+
   return (
     <>
       <Button

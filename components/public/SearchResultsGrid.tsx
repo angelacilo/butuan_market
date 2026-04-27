@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { MapPin, Store, DoorClosed, Star, Sparkles, TrendingUp, Info, ShoppingBasket, Check } from 'lucide-react'
 import InquiryTrigger from './InquiryTrigger'
 import { addToCanvass } from '@/lib/actions/canvass'
+import { useAuth } from '@/hooks/use-auth'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
 import { SearchListing } from './SearchResultsWrapper'
@@ -30,22 +31,16 @@ export default function SearchResultsGrid({
   currentBestMarket,
   onClearFilters,
 }: SearchResultsGridProps) {
+  const { session, loading, isAuthenticated } = useAuth()
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'info' } | null>(null)
+  
   const handleAddToCanvass = async (listing: any) => {
-    try {
-      const resSession = await fetch('/api/user/me')
-      if (!resSession.ok) {
-        setToast({ message: 'Please login to use canvass', type: 'info' })
-        setTimeout(() => setToast(null), 2000)
-        return
-      }
-      const session = await resSession.json()
-      if (!session || !session.id) {
-        setToast({ message: 'Please login to use canvass', type: 'info' })
-        setTimeout(() => setToast(null), 2000)
-        return
-      }
-    } catch (e) {
+    if (loading) {
+      setToast({ message: 'Checking authentication...', type: 'info' })
+      return
+    }
+    
+    if (!isAuthenticated) {
       setToast({ message: 'Please login to use canvass', type: 'info' })
       setTimeout(() => setToast(null), 2000)
       return

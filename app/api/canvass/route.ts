@@ -3,16 +3,17 @@ import { db } from '@/lib/db'
 
 export async function GET() {
   try {
-    // Mock user ID
-    const userId = 'buyer-123'
+    // Get user ID from session
+    const { cookies } = await import('next/headers')
+    const cookieStore = await cookies()
+    const userId = cookieStore.get('user_id')?.value
+    
+    if (!userId) {
+      return NextResponse.json([])
+    }
 
-    // 1. Get profile
-    const [profiles]: any = await db.execute('SELECT id FROM buyer_profiles WHERE user_id = ?', [userId])
-    const profile = profiles[0]
-    if (!profile) return NextResponse.json([])
-
-    // 2. Get list
-    const [lists]: any = await db.execute('SELECT id FROM canvass_lists WHERE buyer_id = ?', [profile.id])
+    // 1. Get list
+    const [lists]: any = await db.execute('SELECT id FROM canvass_lists WHERE buyer_id = ?', [userId])
     if (lists.length === 0) return NextResponse.json([])
     const listId = lists[0].id
 

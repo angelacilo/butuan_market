@@ -14,7 +14,7 @@ export async function GET() {
     const [vendors]: any = await db.execute('SELECT * FROM vendors WHERE user_id = ?', [userId])
     if (vendors[0]) {
       return NextResponse.json({
-        user: { id: userId, email: 'vendor@example.com' },
+        user: { id: userId, email: session.email },
         type: 'vendor',
         profile: vendors[0]
       })
@@ -24,15 +24,16 @@ export async function GET() {
     const [buyers]: any = await db.execute('SELECT * FROM buyer_profiles WHERE user_id = ?', [userId])
     if (buyers[0]) {
       return NextResponse.json({
-        user: { id: userId, email: 'buyer@example.com' },
+        user: { id: userId, email: session.email },
         type: 'buyer',
         profile: buyers[0]
       })
     }
 
+    // Return basic user info even without profile
     return NextResponse.json({
-      user: null,
-      type: null,
+      user: { id: userId, email: session.email, role: session.role },
+      type: 'buyer', // Default to buyer type for canvass functionality
       profile: null
     })
   } catch (error: any) {

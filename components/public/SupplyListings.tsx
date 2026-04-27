@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useAuth } from '@/hooks/use-auth'
 import Image from 'next/image'
 import Link from 'next/link'
 import { Card } from '@/components/ui/card'
@@ -59,7 +60,7 @@ interface SupplyListingsProps {
 
 export default function SupplyListings({ marketId, marketName = '', vendorId }: SupplyListingsProps) {
   const [listings, setListings] = useState<Listing[]>([])
-  const [loading, setLoading] = useState(true)
+  const [listingsLoading, setListingsLoading] = useState(true)
   const [addingProduct, setAddingProduct] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [activeCategory, setActiveCategory] = useState('All')
@@ -78,7 +79,7 @@ export default function SupplyListings({ marketId, marketName = '', vendorId }: 
     } catch (err) {
       console.error(err)
     } finally {
-      setLoading(false)
+      setListingsLoading(false)
     }
   }, [marketId, vendorId])
 
@@ -107,21 +108,15 @@ export default function SupplyListings({ marketId, marketName = '', vendorId }: 
     })
   }, [listings, activeCategory, search])
 
+  const { session, loading, isAuthenticated } = useAuth()
+  
   const handleAddToCanvass = async (productId: string) => {
-    try {
-      const resSession = await fetch('/api/user/me')
-      if (!resSession.ok) {
-        setToast({ message: 'Please login to use canvass', type: 'info' })
-        setTimeout(() => setToast(null), 2000)
-        return
-      }
-      const session = await resSession.json()
-      if (!session || !session.id) {
-        setToast({ message: 'Please login to use canvass', type: 'info' })
-        setTimeout(() => setToast(null), 2000)
-        return
-      }
-    } catch (e) {
+    if (loading) {
+      setToast({ message: 'Checking authentication...', type: 'info' })
+      return
+    }
+    
+    if (!isAuthenticated) {
       setToast({ message: 'Please login to use canvass', type: 'info' })
       setTimeout(() => setToast(null), 2000)
       return
@@ -145,7 +140,7 @@ export default function SupplyListings({ marketId, marketName = '', vendorId }: 
     setTimeout(() => setToast(null), 3000)
   }
 
-  if (loading && listings.length === 0) {
+  if (listingsLoading && listings.length === 0) {
     return (
       <div className="py-20 flex justify-center">
         <Loader2 className="w-10 h-10 text-green-700 dark:text-green-500 animate-spin" />

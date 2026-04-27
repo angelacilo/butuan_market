@@ -3,13 +3,16 @@
 import { db } from '@/lib/db'
 import { revalidatePath } from 'next/cache'
 
-async function getUserId() {
-  return 'buyer-123'
-}
-
 export async function startConversation(params: any) {
   try {
-    const userId = await getUserId()
+    // Get session from auth
+    const { cookies } = await import('next/headers')
+    const cookieStore = await cookies()
+    const userId = cookieStore.get('user_id')?.value
+    
+    if (!userId) {
+      return { error: 'User not authenticated' }
+    }
     const { vendorId, listingId, productName, vendorName, marketName, price, unit, firstMessage } = params
 
     // 1. Check for existing conversation
@@ -22,16 +25,16 @@ export async function startConversation(params: any) {
     if (existing.length === 0) {
       const [result]: any = await db.execute(
         `INSERT INTO conversations 
-        (buyer_id, vendor_id, listing_id, product_name, vendor_name, market_name, price, unit, last_message_at, last_message_content, last_sender_type) 
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, 'buyer')`,
-        [userId, vendorId, listingId, productName, vendorName, marketName, price, unit, firstMessage]
+        (buyer_id, vendor_id, last_message_text) 
+        VALUES (?, ?, ?)`,
+        [userId, vendorId, firstMessage]
       )
       conversationId = result.insertId
     } else {
       conversationId = existing[0].id
       await db.execute(
-        'UPDATE conversations SET listing_id = ?, product_name = ?, price = ?, unit = ? WHERE id = ?',
-        [listingId, productName, price, unit, conversationId]
+        'UPDATE conversations SET last_message_text = ? WHERE id = ?',
+        [firstMessage, conversationId]
       )
     }
 
@@ -43,8 +46,8 @@ export async function startConversation(params: any) {
     }
 
     await db.execute(
-      'INSERT INTO messages (conversation_id, sender_id, sender_type, content, status) VALUES (?, ?, ?, ?, ?)',
-      [conversationId, userId, 'buyer', JSON.stringify(inquiryData), 'sent']
+      'INSERT INTO messages (conversation_id, sender_id, sender_type, content) VALUES (?, ?, ?, ?)',
+      [conversationId, userId, 'buyer', JSON.stringify(inquiryData)]
     )
 
     revalidatePath('/user/messages')
@@ -59,20 +62,26 @@ export async function startConversation(params: any) {
 
 export async function sendMessage({ conversationId, senderType, content }: any) {
   try {
-    const userId = await getUserId()
+    // Get session from auth
+    const { cookies } = await import('next/headers')
+    const cookieStore = await cookies()
+    const userId = cookieStore.get('user_id')?.value
+    
+    if (!userId) {
+      return { error: 'User not authenticated' }
+    }
+    
     await db.execute(
-      'INSERT INTO messages (conversation_id, sender_id, sender_type, content, status) VALUES (?, ?, ?, ?, ?)',
-      [conversationId, userId, senderType, content, 'sent']
+      'INSERT INTO messages (conversation_id, sender_id, sender_type, content) VALUES (?, ?, ?, ?)',
+      [conversationId, userId, senderType, content]
     )
 
     await db.execute(
       `UPDATE conversations SET 
-        last_message_at = NOW(), 
-        last_message_content = ?, 
-        last_sender_type = ?,
+        last_message_text = ?,
         ${senderType === 'buyer' ? 'vendor_unread_count = vendor_unread_count + 1' : 'buyer_unread_count = buyer_unread_count + 1'}
       WHERE id = ?`,
-      [content, senderType, conversationId]
+      [content, conversationId]
     )
 
     revalidatePath('/user/messages')

@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import EmailStep from './steps/EmailStep'
 import OtpStep from './steps/OtpStep'
 import NewPasswordStep from './steps/NewPasswordStep'
@@ -12,7 +11,7 @@ type Step = 'email' | 'otp' | 'password' | 'success'
 export default function ForgotPasswordFlow() {
   const [step, setStep] = useState<Step>('email')
   const [email, setEmail] = useState('')
-  const supabase = createClient()
+  const [token, setToken] = useState('')
 
   useEffect(() => {
     // Check if redirected from a recovery link (standard Supabase behavior)
@@ -48,12 +47,17 @@ export default function ForgotPasswordFlow() {
           {step === 'otp' && (
             <OtpStep 
               email={email}
-              onSuccess={() => setStep('password')}
+              onSuccess={(t) => {
+                setToken(t)
+                setStep('password')
+              }}
               onBack={() => setStep('email')}
             />
           )}
           {step === 'password' && (
             <NewPasswordStep 
+              email={email}
+              token={token}
               onSuccess={() => setStep('success')}
             />
           )}

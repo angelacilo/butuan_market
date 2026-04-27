@@ -1,13 +1,12 @@
 'use client'
 
-import { useState, useTransition, useEffect } from 'react'
+import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Store, LogOut, Moon, Sun, Activity } from 'lucide-react'
 import NextImage from 'next/image'
 import { useTheme } from 'next-themes'
 
 import { cn } from '@/lib/utils'
-import { createClient } from '@/lib/supabase/client'
 import { updateVendorProfile } from '@/lib/actions/vendor'
 import { setUserOnlineStatus } from '@/lib/actions/messenger'
 import {
@@ -30,58 +29,16 @@ interface VendorAccountDropdownProps {
   trigger?: React.ReactNode;
 }
 
-
-
-
 export default function VendorAccountDropdown({ vendor, trigger }: VendorAccountDropdownProps) {
-
   const router = useRouter()
-  const supabase = createClient()
   const { theme, setTheme } = useTheme()
   const [isActive, setIsActive] = useState(vendor.is_active)
   const [isOnline, setIsOnline] = useState(false)
-  const [user, setUser] = useState<any>(null)
   const [, startTransition] = useTransition()
   const [isTogglingOnline, setIsTogglingOnline] = useState(false)
 
-  // Initialize user and fetch online status
-  useEffect(() => {
-    async function init() {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (user) {
-        setUser(user)
-        const { data: vendorData } = await supabase
-          .from('vendors')
-          .select('is_online')
-          .eq('user_id', user.id)
-          .single()
-        
-        if (vendorData) {
-          setIsOnline(vendorData.is_online)
-          localStorage.setItem('bcmis_vendor_online', vendorData.is_online ? 'true' : 'false')
-        }
-      }
-    }
-    init()
-  }, [supabase])
-
-  // Setup beforeunload listener for automatic offline detection
-  useEffect(() => {
-    if (!user) return
-
-    const handleBeforeUnload = () => {
-      navigator.sendBeacon('/api/set-offline', JSON.stringify({
-        userId: user.id,
-        type: 'vendor'
-      }))
-    }
-
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [user])
-
   const handleSignOut = async () => {
-    await supabase.auth.signOut()
+    // Mock logout
     window.location.href = '/'
   }
 
@@ -96,11 +53,11 @@ export default function VendorAccountDropdown({ vendor, trigger }: VendorAccount
 
   const handleOnlineStatusToggle = async (e: React.MouseEvent) => {
     e.preventDefault()
-    if (!user) return
     setIsTogglingOnline(true)
     try {
       const newStatus = !isOnline
-      await setUserOnlineStatus(user.id, 'vendor', newStatus)
+      // Mock user ID
+      await setUserOnlineStatus('vendor-123', 'vendor', newStatus)
       setIsOnline(newStatus)
       localStorage.setItem('bcmis_vendor_online', newStatus ? 'true' : 'false')
     } catch (err) {
@@ -147,7 +104,6 @@ export default function VendorAccountDropdown({ vendor, trigger }: VendorAccount
         </DropdownMenuLabel>
         <DropdownMenuSeparator className="bg-gray-50 dark:bg-white/5" />
 
-        {/* Market Status (is_active) */}
         <DropdownMenuItem
           className="flex items-center justify-between cursor-pointer py-4 px-4 rounded-2xl focus:bg-gray-50 dark:focus:bg-white/5 transition-colors"
           onClick={toggleActiveStatus}
@@ -167,7 +123,6 @@ export default function VendorAccountDropdown({ vendor, trigger }: VendorAccount
           </div>
         </DropdownMenuItem>
 
-        {/* Online Status (is_online) */}
         <DropdownMenuItem
           className="flex items-center justify-between cursor-pointer py-4 px-4 rounded-2xl focus:bg-gray-50 dark:focus:bg-white/5 transition-colors"
           onClick={handleOnlineStatusToggle}
@@ -188,7 +143,6 @@ export default function VendorAccountDropdown({ vendor, trigger }: VendorAccount
           </div>
         </DropdownMenuItem>
 
-        {/* My Stall Link */}
         <DropdownMenuItem
           className="flex items-center gap-4 cursor-pointer py-4 px-4 rounded-2xl focus:bg-gray-50 dark:focus:bg-white/5 transition-colors"
           onClick={() => router.push(`/stalls/${vendor.id}`)}
@@ -201,7 +155,6 @@ export default function VendorAccountDropdown({ vendor, trigger }: VendorAccount
 
         <DropdownMenuSeparator className="bg-gray-50 dark:bg-white/5" />
 
-        {/* Theme Toggle */}
         <DropdownMenuItem
           className="flex items-center gap-4 cursor-pointer py-4 px-4 rounded-2xl focus:bg-gray-50 dark:focus:bg-white/5 transition-colors"
           onClick={(e) => {
@@ -222,7 +175,6 @@ export default function VendorAccountDropdown({ vendor, trigger }: VendorAccount
 
         <DropdownMenuSeparator className="bg-gray-50 dark:bg-white/5" />
 
-        {/* Sign Out */}
         <DropdownMenuItem
           className="flex items-center gap-4 cursor-pointer py-4 px-4 rounded-2xl focus:bg-red-50 dark:focus:bg-red-500/10 text-red-600 focus:text-red-700 transition-colors"
           onClick={handleSignOut}

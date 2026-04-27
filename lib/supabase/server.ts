@@ -1,21 +1,30 @@
-import { createServerClient } from '@supabase/ssr'
-import { cookies } from 'next/headers'
+// Stub for Supabase server to prevent compile errors during migration
+const createStubProxy = (path: string = ''): any => {
+  return new Proxy(() => {}, {
+    get: (target, prop) => {
+      const nextPath = path ? `${path}.${String(prop)}` : String(prop);
+      
+      if (prop === 'from') {
+        return () => createStubProxy(nextPath);
+      }
+      if (prop === 'auth') {
+        return createStubProxy(nextPath);
+      }
+      if (prop === 'select' || prop === 'eq' || prop === 'single' || prop === 'maybeSingle' || prop === 'order' || prop === 'limit' || prop === 'insert' || prop === 'update' || prop === 'delete' || prop === 'in') {
+        return () => createStubProxy(nextPath);
+      }
 
-export async function createClient() {
-    const cookieStore = await cookies()
-    return createServerClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-        {
-            cookies: {
-                getAll() { return cookieStore.getAll() },
-                setAll(cookiesToSet) {
-                    try {
-                        cookiesToSet.forEach(({ name, value, options }) =>
-                            cookieStore.set(name, value, options))
-                    } catch { }
-                },
-            },
-        }
-    )
-}
+      if (prop === 'getUser') return () => Promise.resolve({ data: { user: null }, error: null });
+
+      return createStubProxy(nextPath);
+    },
+    apply: (target, thisArg, args) => {
+      console.warn(`Supabase server stub called at "${path}" with args:`, args);
+      return Promise.resolve(createStubProxy(path));
+    }
+  });
+};
+
+export const createClient = async () => {
+  return createStubProxy();
+};

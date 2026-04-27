@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { initiatePasswordReset, verifyOtp } from '@/lib/actions/auth'
 import { Button } from '@/components/ui/button'
 import { ShieldCheck, ChevronLeft, Loader2, AlertCircle, ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -9,7 +9,7 @@ import { toast } from 'sonner'
 
 interface OtpStepProps {
   email: string
-  onSuccess: () => void
+  onSuccess: (token: string) => void
   onBack: () => void
 }
 
@@ -88,15 +88,14 @@ export default function OtpStep({ email, onSuccess, onBack }: OtpStepProps) {
     setResendLoading(true)
     setError('')
 
-    const supabase = createClient()
-    const { error: resendError } = await supabase.auth.resetPasswordForEmail(email)
+    const result = await initiatePasswordReset(email)
 
     setResendLoading(false)
-    if (resendError) {
-      if (resendError.message.includes('rate limit')) {
+    if (result.error && typeof result.error === 'string') {
+      if (result.error.includes('rate limit')) {
          setError('Rate limit exceeded. Please wait.')
       }
-      toast.error('Failed to resend: ' + resendError.message)
+      toast.error('Failed to resend: ' + result.error)
     } else {
       setResendCooldown(60)
       toast.success('Recovery code resent.')
@@ -110,17 +109,12 @@ export default function OtpStep({ email, onSuccess, onBack }: OtpStepProps) {
     setSubmitting(true)
     setError('')
 
-    const supabase = createClient()
-    const { error: verifyError } = await supabase.auth.verifyOtp({
-      email,
-      token,
-      type: 'recovery',
-    })
+    const res = await verifyOtp(email, token)
 
     setSubmitting(false)
 
-    if (verifyError) {
-      const msg = verifyError.message.toLowerCase()
+    if (res.error && typeof res.error === 'string') {
+      const msg = res.error
       if (msg.includes('expired')) {
         setError('Code expired. Please resend.')
       } else {
@@ -129,7 +123,7 @@ export default function OtpStep({ email, onSuccess, onBack }: OtpStepProps) {
       return
     }
 
-    onSuccess()
+    onSuccess(token)
   }
 
   const allFilled = digits.join('').length === 8

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { initiatePasswordReset } from '@/lib/actions/auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { 
@@ -12,13 +12,11 @@ import {
   AlertCircle
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { cn } from '@/lib/utils'
 
 export default function EmailStep({ onSuccess }: { onSuccess: (email: string) => void }) {
   const [email, setEmail] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const supabase = createClient()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -26,19 +24,10 @@ export default function EmailStep({ onSuccess }: { onSuccess: (email: string) =>
     setError(null)
 
     try {
-      // Step 1: Check if user exists (Optional but good for UX)
-      // Note: Supabase resetPasswordForEmail returns success even if user doesn't exist 
-      // when user enumeration protection is enabled.
+      const res = await initiatePasswordReset(email)
       
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: window.location.origin + '/forgot-password?step=password'
-      })
-      
-      if (resetError) {
-         if (resetError.message.includes('rate limit')) {
-            throw new Error('Email rate limit exceeded. Please wait a few minutes before trying again.')
-         }
-         throw resetError
+      if (res.error) {
+         throw new Error(res.error)
       }
 
       toast.success('Password reset code sent to your email.')

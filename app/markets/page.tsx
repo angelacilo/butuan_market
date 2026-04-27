@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+import { db } from '@/lib/db'
 import { Metadata } from 'next'
 import MarketsPageClient from '@/components/public/MarketsPageClient'
 
@@ -8,51 +8,55 @@ export const metadata: Metadata = {
 }
 
 export default async function MarketsPage() {
-  const supabase = await createClient()
-
   // Parallel fetch counts
   const [
-    { count: marketsCount },
-    { count: vendorsCount },
-    { count: productsCount }
+    [marketsCountResult],
+    [vendorsCountResult],
+    [productsCountResult]
   ] = await Promise.all([
-    supabase.from('markets').select('*', { count: 'exact', head: true }).eq('is_active', true),
-    supabase.from('vendors').select('*', { count: 'exact', head: true }).eq('is_approved', true),
-    supabase.from('products').select('*', { count: 'exact', head: true }),
+    db.query(`SELECT COUNT(*) as count FROM markets WHERE is_active = true`),
+    db.query(`SELECT COUNT(*) as count FROM vendors WHERE is_approved = true`),
+    db.query(`SELECT COUNT(*) as count FROM products`),
   ])
 
+  const marketsCount = (marketsCountResult as any)[0]?.count || 0
+  const vendorsCount = (vendorsCountResult as any)[0]?.count || 0
+  const productsCount = (productsCountResult as any)[0]?.count || 0
+
   // Fetch market data
-  const { data: marketsData } = await supabase
-    .from('markets')
-    .select(`
-      id,
-      name,
-      barangay,
-      image_url,
-      is_active,
-      vendors_count: vendors(count),
-      products_count: price_listings(count),
-      price_listings (
-        products (
-          name
-        )
-      )
-    `)
-    .eq('is_active', true)
-    .order('name')
+  const [marketsData]: any = await db.query(`
+    SELECT 
+      m.id, m.name, m.barangay, m.image_url, m.is_active,
+      (SELECT COUNT(*) FROM vendors v WHERE v.market_id = m.id AND v.is_approved = true) as vendors_count,
+      (SELECT COUNT(*) FROM price_listings pl WHERE pl.market_id = m.id AND pl.is_available = true) as products_count
+    FROM markets m
+    WHERE m.is_active = true
+    ORDER BY m.name
+  `)
+
+  // We need distinct product names per market, which is a bit complex in one query, so we'll do a second query
+  const [marketProductsData]: any = await db.query(`
+    SELECT DISTINCT m.id as market_id, p.name as product_name
+    FROM markets m
+    JOIN price_listings pl ON m.id = pl.market_id
+    JOIN products p ON pl.product_id = p.id
+    WHERE m.is_active = true AND pl.is_available = true
+  `)
+
+  const productsByMarket = (marketProductsData as any[]).reduce((acc: any, row: any) => {
+    if (!acc[row.market_id]) acc[row.market_id] = []
+    acc[row.market_id].push(row.product_name)
+    return acc
+  }, {})
 
   const markets = (marketsData || []).map((m: any) => {
-    const productNames = m.price_listings
-      ? Array.from(new Set(m.price_listings.map((l: any) => l.products?.name).filter(Boolean)))
-      : []
-    
     return {
       id: m.id,
       name: m.name,
-      vendors_count: m.vendors_count?.[0]?.count || 0,
-      products_count: m.products_count?.[0]?.count || 0,
+      vendors_count: m.vendors_count || 0,
+      products_count: m.products_count || 0,
       image_url: m.image_url,
-      product_names: productNames as string[],
+      product_names: productsByMarket[m.id] || [],
     }
   })
 

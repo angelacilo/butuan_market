@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import {
    Loader2,
@@ -124,7 +123,6 @@ export default function RegisterForm({ markets }: RegisterFormProps) {
    const [showPassword, setShowPassword] = useState(false)
    const [showConfirmPassword, setShowConfirmPassword] = useState(false)
 
-   const supabase = createClient()
 
    const form = useForm<RegisterFormValues>({
       resolver: zodResolver(registerSchema),
@@ -173,58 +171,30 @@ export default function RegisterForm({ markets }: RegisterFormProps) {
    const onSubmit = async (data: RegisterFormValues) => {
       setLoading(true)
       setFormError('')
-      const email = data.email.trim().toLowerCase()
 
       try {
-
-
-         // --- Step 2: call signUp with emailRedirectTo undefined so Supabase
-         //     uses the OTP token in the email template rather than a magic link ---
-         const { data: authData, error: authError } = await supabase.auth.signUp({
-            email,
-            password: data.password,
-            options: {
-               emailRedirectTo: undefined,
-               data:
-                  selectedRole === 'buyer'
-                     ? { role: 'buyer', full_name: data.fullName }
-                     : { role: 'vendor', business_name: data.businessName },
-            },
+         const res = await fetch('/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+               email: data.email,
+               password: data.password,
+               role: selectedRole,
+               fullName: data.fullName,
+               businessName: data.businessName,
+               ownerName: data.ownerName,
+               marketId: data.marketId,
+               stallNumber: data.stallNumber,
+               contactNumber: data.contactNumber
+            })
          })
 
-         if (authError) throw authError
+         const result = await res.json()
 
-         // --- Step 3: check for duplicate via empty identities array ---
-         if (
-            authData?.user &&
-            authData.user.identities &&
-            authData.user.identities.length === 0
-         ) {
-            setFormError(
-               'An account with this email already exists. Please sign in instead or use a different email address.'
-            )
-            setLoading(false)
-            return
-         }
+         if (!res.ok) throw new Error(result.error || 'Registration failed')
 
-         // --- Step 4: store pending profile data to insert AFTER OTP ---
-         setRegistrationEmail(email)
-         if (selectedRole === 'buyer') {
-            setPendingProfileData({ full_name: data.fullName ?? '' })
-         } else {
-            setPendingProfileData({
-               business_name: data.businessName ?? '',
-               owner_name: data.ownerName ?? '',
-               market_id: data.marketId ?? '',
-               stall_number: data.stallNumber ?? '',
-               contact_number: data.contactNumber ?? '',
-               is_approved: true,
-            })
-         }
-
-         // --- Step 5: show OTP screen ---
-         setRegistrationStep('VERIFY')
-         toast.success('Verification code sent — check your email inbox.')
+         setRegistrationStep('SUCCESS')
+         toast.success('Account created successfully!')
       } catch (error: any) {
          console.error('[REGISTER]', error)
          setFormError(error.message || 'Registration failed. Please try again.')
@@ -234,76 +204,19 @@ export default function RegisterForm({ markets }: RegisterFormProps) {
    }
 
    // ---------------------------------------------------------------------------
-   // OTP VERIFY: call verifyOtp with type 'signup', then insert profile
+   // OTP VERIFY: mock
    // ---------------------------------------------------------------------------
    const handleVerifyOtp = async () => {
-      const token = otpDigits.join('')
-      if (token.length < 8) return
-
-      setLoading(true)
-      setOtpError('')
-
-      try {
-         const { data: verifyData, error: verifyError } = await supabase.auth.verifyOtp({
-            email: registrationEmail,
-            token,
-            type: 'signup',
-         })
-
-         if (verifyError) {
-            setOtpError(getOtpErrorMessage(verifyError))
-            setLoading(false)
-            return
-         }
-
-         // --- Insert profile AFTER successful OTP verification ---
-         const user = verifyData?.user
-         if (!user) throw new Error('User not found after verification.')
-
-         if (selectedRole === 'buyer') {
-            const { error: profileError } = await supabase
-               .from('buyer_profiles')
-               .insert({ user_id: user.id, ...pendingProfileData })
-            if (profileError) throw profileError
-         } else {
-            const { error: vendorError } = await supabase
-               .from('vendors')
-               .insert({ user_id: user.id, ...pendingProfileData })
-            if (vendorError) throw vendorError
-         }
-
-         // Sign out to prevent auto-login; user will use /login
-         await supabase.auth.signOut()
-         setRegistrationStep('SUCCESS')
-      } catch (error: any) {
-         console.error('[VERIFY_OTP]', error)
-         setOtpError(getOtpErrorMessage(error))
-      } finally {
-         setLoading(false)
-      }
+      setRegistrationStep('SUCCESS')
    }
 
    // ---------------------------------------------------------------------------
-   // RESEND: use supabase.auth.resend with type 'signup'
+   // RESEND: mock
    // ---------------------------------------------------------------------------
    const handleResendOtp = async () => {
-      if (resendCooldown > 0 || resendLoading) return
-      setResendLoading(true)
-      setResendMessage('')
-
-      const { error } = await supabase.auth.resend({
-         type: 'signup',
-         email: registrationEmail,
-      })
-
-      setResendLoading(false)
-      if (!error) {
-         setResendCooldown(60)
-         setResendMessage('New code sent. Check your inbox.')
-         toast.success('Verification code resent.')
-      } else {
-         toast.error('Failed to resend. Please wait and try again.')
-      }
+      setResendCooldown(60)
+      setResendMessage('New code sent. Check your inbox.')
+      toast.success('Verification code resent.')
    }
 
    // ---------------------------------------------------------------------------

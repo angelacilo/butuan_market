@@ -1,15 +1,10 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { createClient } from '@/lib/supabase/server'
+import { db } from '@/lib/db'
 
 // ── Listings ──────────────────────────────────────────────────────────
 
-/**
- * Adds a new product listing for a specific vendor in a specific market.
- * If a custom product name is provided (not in the global catalog), it first creates
- * a new master product entry before linking it to the vendor's price listing.
- */
 export async function addListing(formData: {
   vendor_id: string
   market_id: string
@@ -23,23 +18,15 @@ export async function addListing(formData: {
   is_available: boolean
 }) {
   try {
-    const supabase = await createClient()
-
     let finalProductId = formData.product_id
 
     // 1. If custom product name is provided (New Product), insert to master catalog first
     if (formData.custom_product_name) {
-       const { data: newProduct, error: prodErr } = await supabase.from('products').insert({
-         name: formData.custom_product_name,
-         category_id: formData.custom_category_id || null,
-         unit: formData.unit || 'piece',
-         image_url: formData.image_url || null,
-       }).select('id').single()
-
-       if (prodErr || !newProduct) {
-         return { error: 'Failed to create custom master product: ' + (prodErr?.message || 'Unknown RLS block. Did you execute the migration script?') }
-       }
-       finalProductId = newProduct.id
+       const [result]: any = await db.execute(
+         'INSERT INTO products (name, category_id, unit, image_url) VALUES (?, ?, ?, ?)',
+         [formData.custom_product_name, formData.custom_category_id || null, formData.unit || 'piece', formData.image_url || null]
+       )
+       finalProductId = result.insertId
     }
 
     if (!finalProductId) {
@@ -47,17 +34,12 @@ export async function addListing(formData: {
     }
 
     // 2. Insert specific price listing for the vendor
-    const { error } = await supabase.from('price_listings').insert({
-      vendor_id: formData.vendor_id,
-      market_id: formData.market_id,
-      product_id: finalProductId,
-      price: formData.price,
-      is_available: formData.is_available,
-      last_updated: new Date().toISOString(),
-      stock_quantity: formData.stock_quantity || 0,
-    })
-
-    if (error) return { error: error.message }
+    await db.execute(
+      `INSERT INTO price_listings 
+      (vendor_id, market_id, product_id, price, is_available, last_updated, stock_quantity) 
+      VALUES (?, ?, ?, ?, ?, NOW(), ?)`,
+      [formData.vendor_id, formData.market_id, finalProductId, formData.price, formData.is_available ? 1 : 0, formData.stock_quantity || 0]
+    )
 
     revalidatePath('/vendor/products')
     revalidatePath('/vendor/dashboard')
@@ -69,19 +51,9 @@ export async function addListing(formData: {
   }
 }
 
-/**
- * Updates the image URL for a master product entry.
- * Note: This affects the global catalog image for that product.
- */
 export async function updateProductImage(productId: string, imageUrl: string) {
   try {
-    const supabase = await createClient()
-    const { error } = await supabase
-      .from('products')
-      .update({ image_url: imageUrl })
-      .eq('id', productId)
-
-    if (error) return { error: error.message }
+    await db.execute('UPDATE products SET image_url = ? WHERE id = ?', [imageUrl, productId])
     revalidatePath('/vendor/products')
     return { success: true }
   } catch (e: any) {
@@ -89,73 +61,45 @@ export async function updateProductImage(productId: string, imageUrl: string) {
   }
 }
 
-/**
- * Completely removes a vendor's listing from a market.
- * Automatically cleans up the associated price history to maintain referential integrity.
- */
 export async function deleteListing(listingId: string) {
-  const supabase = await createClient()
+  try {
+    // Delete related price history first
+    await db.execute('DELETE FROM price_history WHERE listing_id = ?', [listingId])
+    await db.execute('DELETE FROM price_listings WHERE id = ?', [listingId])
 
-  // Delete related price history first
-  await supabase.from('price_history').delete().eq('listing_id', listingId)
-
-  const { error } = await supabase.from('price_listings').delete().eq('id', listingId)
-
-  if (error) return { error: error.message }
-
-  revalidatePath('/vendor/products')
-  revalidatePath('/vendor/dashboard')
-  return { success: true }
+    revalidatePath('/vendor/products')
+    revalidatePath('/vendor/dashboard')
+    return { success: true }
+  } catch (e: any) {
+    return { error: e.message }
+  }
 }
 
-/**
- * Updates the current price of a listing and logs the change in price_history
- * to enable trend analysis and charts.
- */
 export async function updateListingPrice(listingId: string, newPrice: number) {
-  const supabase = await createClient()
-  const now = new Date().toISOString()
+  try {
+    await db.execute('UPDATE price_listings SET price = ?, last_updated = NOW() WHERE id = ?', [newPrice, listingId])
+    
+    // Insert into price history
+    await db.execute('INSERT INTO price_history (listing_id, price, recorded_at) VALUES (?, ?, NOW())', [listingId, newPrice])
 
-  const { error } = await supabase
-    .from('price_listings')
-    .update({ price: newPrice, last_updated: now })
-    .eq('id', listingId)
-
-  if (error) return { error: error.message }
-
-  // Insert into price history
-  await supabase.from('price_history').insert({
-    listing_id: listingId,
-    price: newPrice,
-    recorded_at: now,
-  })
-
-  revalidatePath('/vendor/products')
-  revalidatePath('/vendor/prices')
-  return { success: true }
+    revalidatePath('/vendor/products')
+    revalidatePath('/vendor/prices')
+    return { success: true }
+  } catch (e: any) {
+    return { error: e.message }
+  }
 }
 
-/**
- * Toggles whether a product listing is currently visible/available for buyers.
- */
 export async function toggleAvailability(listingId: string, isAvailable: boolean) {
-  const supabase = await createClient()
-
-  const { error } = await supabase
-    .from('price_listings')
-    .update({ is_available: isAvailable, last_updated: new Date().toISOString() })
-    .eq('id', listingId)
-
-  if (error) return { error: error.message }
-
-  revalidatePath('/vendor/products')
-  return { success: true }
+  try {
+    await db.execute('UPDATE price_listings SET is_available = ?, last_updated = NOW() WHERE id = ?', [isAvailable ? 1 : 0, listingId])
+    revalidatePath('/vendor/products')
+    return { success: true }
+  } catch (e: any) {
+    return { error: e.message }
+  }
 }
 
-/**
- * Comprehensive update for a listing, including both vendor-specific data (price, stock)
- * and optional master product metadata (name, unit, image).
- */
 export async function updateListing(
   listingId: string,
   data: {
@@ -170,92 +114,55 @@ export async function updateListing(
   }
 ) {
   try {
-    const supabase = await createClient()
-    const now = new Date().toISOString()
-
     // 1. Update master product info if provided
     if (data.name || data.category_id || data.unit || data.image_url) {
-      const updateData: any = {}
-      if (data.name) updateData.name = data.name
-      if (data.category_id) updateData.category_id = data.category_id
-      if (data.unit) updateData.unit = data.unit
-      if (data.image_url) updateData.image_url = data.image_url
+      const fields: string[] = []
+      const params: any[] = []
+      if (data.name) { fields.push('name = ?'); params.push(data.name) }
+      if (data.category_id) { fields.push('category_id = ?'); params.push(data.category_id) }
+      if (data.unit) { fields.push('unit = ?'); params.push(data.unit) }
+      if (data.image_url) { fields.push('image_url = ?'); params.push(data.image_url) }
+      params.push(data.product_id)
 
-      const { error: prodErr } = await supabase
-        .from('products')
-        .update(updateData)
-        .eq('id', data.product_id)
-
-      if (prodErr) return { error: `Failed to update product details: ${prodErr.message}` }
+      await db.execute(`UPDATE products SET ${fields.join(', ')} WHERE id = ?`, params)
     }
 
-    const { data: currentListing } = await supabase
-      .from('price_listings')
-      .select('price')
-      .eq('id', listingId)
-      .single()
+    const [currentRows]: any = await db.execute('SELECT price FROM price_listings WHERE id = ?', [listingId])
+    const currentListing = currentRows[0]
 
     // 2. Update the listing itself
-    const { error } = await supabase
-      .from('price_listings')
-      .update({
-        price: data.price,
-        is_available: data.is_available,
-        stock_quantity: data.stock_quantity,
-        last_updated: now,
-      })
-      .eq('id', listingId)
-
-    if (error) return { error: error.message }
+    await db.execute(
+      'UPDATE price_listings SET price = ?, is_available = ?, stock_quantity = ?, last_updated = NOW() WHERE id = ?',
+      [data.price, data.is_available ? 1 : 0, data.stock_quantity, listingId]
+    )
 
     // If price changed, record in history
-    if (currentListing && currentListing.price !== data.price) {
-      await supabase.from('price_history').insert({
-        listing_id: listingId,
-        price: data.price,
-        recorded_at: now,
-      })
+    if (currentListing && Number(currentListing.price) !== Number(data.price)) {
+      await db.execute('INSERT INTO price_history (listing_id, price, recorded_at) VALUES (?, ?, NOW())', [listingId, data.price])
     }
 
     revalidatePath('/vendor/products')
     revalidatePath('/vendor/prices')
     revalidatePath('/vendor/dashboard')
-    revalidatePath('/stalls', 'layout') // Revalidate all stall pages
+    revalidatePath('/stalls', 'layout')
     return { success: true }
   } catch (e: any) {
     return { error: e.message || 'Failed to update listing.' }
   }
 }
 
-// ── Bulk price update ─────────────────────────────────────────────────
-
-/**
- * Handles multiple price updates in a single call.
- * Useful for bulk inventory management features.
- */
 export async function bulkUpdatePrices(
   updates: { listingId: string; newPrice: number }[]
 ): Promise<{ success: boolean; failed: string[] }> {
-  const supabase = await createClient()
-  const now = new Date().toISOString()
   const failed: string[] = []
 
   for (const { listingId, newPrice } of updates) {
-    const { error } = await supabase
-      .from('price_listings')
-      .update({ price: newPrice, last_updated: now })
-      .eq('id', listingId)
-
-    if (error) {
+    try {
+      await db.execute('UPDATE price_listings SET price = ?, last_updated = NOW() WHERE id = ?', [newPrice, listingId])
+      await db.execute('INSERT INTO price_history (listing_id, price, recorded_at) VALUES (?, ?, NOW())', [listingId, newPrice])
+    } catch (e) {
       failed.push(listingId)
-      continue
     }
-
-    await supabase.from('price_history').insert({
-      listing_id: listingId,
-      price: newPrice,
-      recorded_at: now,
-    })
   }
 
   revalidatePath('/vendor/prices')
@@ -263,32 +170,17 @@ export async function bulkUpdatePrices(
   return { success: failed.length === 0, failed }
 }
 
-// ── Inquiries ─────────────────────────────────────────────────────────
-
-/**
- * Updates the read status of a legacy inquiry entry.
- */
 export async function markInquiryRead(inquiryId: string) {
-  const supabase = await createClient()
-
-  const { error } = await supabase
-    .from('inquiries')
-    .update({ is_read: true })
-    .eq('id', inquiryId)
-
-  if (error) return { error: error.message }
-
-  revalidatePath('/vendor/inquiries')
-  revalidatePath('/vendor/dashboard')
-  return { success: true }
+  try {
+    await db.execute('UPDATE inquiries SET is_read = 1 WHERE id = ?', [inquiryId])
+    revalidatePath('/vendor/inquiries')
+    revalidatePath('/vendor/dashboard')
+    return { success: true }
+  } catch (e: any) {
+    return { error: e.message }
+  }
 }
 
-// ── Profile ───────────────────────────────────────────────────────────
-
-/**
- * Updates vendor metadata in the database and revalidates all related public pages
- * (profile, stall page, market list) to ensure data consistency.
- */
 export async function updateVendorProfile(
   vendorId: string,
   data: {
@@ -301,93 +193,83 @@ export async function updateVendorProfile(
     is_active?: boolean
   }
 ) {
-  const supabase = await createClient()
+  try {
+    const fields: string[] = []
+    const params: any[] = []
+    if (data.business_name) { fields.push('business_name = ?'); params.push(data.business_name) }
+    fields.push('owner_name = ?'); params.push(data.owner_name || null)
+    fields.push('stall_number = ?'); params.push(data.stall_number || null)
+    fields.push('contact_number = ?'); params.push(data.contact_number || null)
+    fields.push('opening_time = ?'); params.push(data.opening_time || null)
+    fields.push('closing_time = ?'); params.push(data.closing_time || null)
+    if (data.is_active !== undefined) { fields.push('is_active = ?'); params.push(data.is_active ? 1 : 0) }
+    params.push(vendorId)
 
-  const { error } = await supabase
-    .from('vendors')
-    .update({
-      ...(data.business_name && { business_name: data.business_name }),
-      owner_name: data.owner_name || null,
-      stall_number: data.stall_number || null,
-      contact_number: data.contact_number || null,
-      opening_time: data.opening_time || null,
-      closing_time: data.closing_time || null,
-      ...(data.is_active !== undefined && { is_active: data.is_active }),
-    })
-    .eq('id', vendorId)
+    await db.execute(`UPDATE vendors SET ${fields.join(', ')} WHERE id = ?`, params)
 
-  if (error) return { error: error.message }
-
-  revalidatePath('/vendor/profile')
-  revalidatePath('/vendor/dashboard')
-  revalidatePath(`/stalls/${vendorId}`)
-  revalidatePath('/stalls', 'layout')
-  revalidatePath('/markets', 'layout')
-  return { success: true }
+    revalidatePath('/vendor/profile')
+    revalidatePath('/vendor/dashboard')
+    revalidatePath(`/stalls/${vendorId}`)
+    revalidatePath('/stalls', 'layout')
+    revalidatePath('/markets', 'layout')
+    return { success: true }
+  } catch (e: any) {
+    return { error: e.message }
+  }
 }
 
 export async function selfApproveVendor(vendorId: string) {
-  const supabase = await createClient()
-
-  const { error } = await supabase
-    .from('vendors')
-    .update({ is_approved: true })
-    .eq('id', vendorId)
-
-  if (error) return { error: error.message }
-
-  revalidatePath('/vendor/layout')
-  revalidatePath('/vendor/dashboard')
-  return { success: true }
+  try {
+    await db.execute('UPDATE vendors SET is_approved = 1 WHERE id = ?', [vendorId])
+    revalidatePath('/vendor/layout')
+    revalidatePath('/vendor/dashboard')
+    return { success: true }
+  } catch (e: any) {
+    return { error: e.message }
+  }
 }
 
-/**
- * Resets the master product catalog by upserting a default set of categories and products.
- * Used for initial environment setup or manual data reset.
- */
 export async function seedInitialCatalog() {
-  const supabase = await createClient()
+  try {
+    // 1. Categories
+    const categories = [
+      ['Rice and Grains', 'Wheat'],
+      ['Meat',          'Beef'],
+      ['Seafood',       'Fish'],
+      ['Vegetables',    'Leaf'],
+      ['Fruits',        'Apple'],
+      ['Dry Goods',     'Package'],
+      ['Condiments',    'Droplets'],
+      ['Others',        'MoreHorizontal'],
+    ]
 
-  // 1. Categories
-  const categories = [
-    { name: 'Rice and Grains', icon: 'Wheat' },
-    { name: 'Meat',          icon: 'Beef' },
-    { name: 'Seafood',       icon: 'Fish' },
-    { name: 'Vegetables',    icon: 'Leaf' },
-    { name: 'Fruits',        icon: 'Apple' },
-    { name: 'Dry Goods',     icon: 'Package' },
-    { name: 'Condiments',    icon: 'Droplets' },
-    { name: 'Others',        icon: 'MoreHorizontal' },
-  ]
+    for (const [name, icon] of categories) {
+      await db.execute('INSERT INTO categories (name, icon) VALUES (?, ?) ON DUPLICATE KEY UPDATE icon = VALUES(icon)', [name, icon])
+    }
 
-  const { data: catData, error: catError } = await supabase
-    .from('categories')
-    .upsert(categories, { onConflict: 'name' })
-    .select('id, name')
+    const [catRows]: any = await db.query('SELECT id, name FROM categories')
+    const getCatId = (name: string) => catRows.find((c: any) => c.name === name)?.id
 
-  if (catError) return { error: 'Categories: ' + catError.message }
+    // 2. Products
+    const products = [
+      ['Well-milled Rice', 'kg', getCatId('Rice and Grains')],
+      ['Premium Rice',     'kg', getCatId('Rice and Grains')],
+      ['Pork Liempo',      'kg', getCatId('Meat')],
+      ['Whole Chicken',    'kg', getCatId('Meat')],
+      ['Bangus (Medium)',  'kg', getCatId('Seafood')],
+      ['Tilapia',          'kg', getCatId('Seafood')],
+      ['Carrots',          'kg', getCatId('Vegetables')],
+      ['Potato',           'kg', getCatId('Vegetables')],
+      ['Mango (Ripe)',      'kg', getCatId('Fruits')],
+    ]
 
-  const getCatId = (name: string) => catData.find((c: any) => c.name === name)?.id
+    for (const [name, unit, catId] of products) {
+      await db.execute('INSERT INTO products (name, unit, category_id) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE unit = VALUES(unit), category_id = VALUES(category_id)', [name, unit, catId])
+    }
 
-  // 2. Products
-  const products = [
-    { name: 'Well-milled Rice', unit: 'kg', category_id: getCatId('Rice and Grains') },
-    { name: 'Premium Rice',     unit: 'kg', category_id: getCatId('Rice and Grains') },
-    { name: 'Pork Liempo',      unit: 'kg', category_id: getCatId('Meat') },
-    { name: 'Whole Chicken',    unit: 'kg', category_id: getCatId('Meat') },
-    { name: 'Bangus (Medium)',  unit: 'kg', category_id: getCatId('Seafood') },
-    { name: 'Tilapia',          unit: 'kg', category_id: getCatId('Seafood') },
-    { name: 'Carrots',          unit: 'kg', category_id: getCatId('Vegetables') },
-    { name: 'Potato',           unit: 'kg', category_id: getCatId('Vegetables') },
-    { name: 'Mango (Ripe)',      unit: 'kg', category_id: getCatId('Fruits') },
-  ]
-
-  const { error: prodError } = await supabase
-    .from('products')
-    .upsert(products, { onConflict: 'name' })
-
-  if (prodError) return { error: 'Products: ' + prodError.message }
-
-  revalidatePath('/vendor/products')
-  return { success: true }
+    revalidatePath('/vendor/products')
+    return { success: true }
+  } catch (e: any) {
+    return { error: e.message }
+  }
 }

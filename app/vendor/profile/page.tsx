@@ -1,20 +1,22 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { getSession } from '@/lib/auth'
+import { db } from '@/lib/db'
 import ProfileForm from '@/components/vendor/ProfileForm'
 
 export const metadata = { title: 'My Profile — Vendor Dashboard | Butuan City Market' }
 
 export default async function VendorProfilePage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/login')
+  const session = await getSession()
+  if (!session) redirect('/login')
+  const user = session
 
-  const { data: vendor } = await supabase
-    .from('vendors')
-    .select('id, business_name, owner_name, stall_number, contact_number, opening_time, closing_time, avatar_url, markets(name)')
-    .eq('user_id', user.id)
-    .single()
-
+  const [vendorRows]: any = await db.query(`
+    SELECT v.*, m.name as market_name 
+    FROM vendors v 
+    LEFT JOIN markets m ON v.market_id = m.id 
+    WHERE v.user_id = ?
+  `, [user.id])
+  const vendor = vendorRows[0]
 
   if (!vendor) redirect('/register')
 
@@ -44,7 +46,7 @@ export default async function VendorProfilePage() {
             avatar_url: vendor.avatar_url ?? '',
           }}
 
-          marketName={(vendor.markets as any)?.name ?? '—'}
+          marketName={vendor.market_name ?? '—'}
           email={user.email!}
         />
       </div>

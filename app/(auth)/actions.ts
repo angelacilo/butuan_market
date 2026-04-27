@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { login as libLogin } from '@/lib/auth'
 
 export async function login(formData: FormData) {
   const email = formData.get('email') as string
@@ -12,75 +12,23 @@ export async function login(formData: FormData) {
     redirect('/login?message=Email and password are required')
   }
 
-  const supabase = await createClient()
+  const result = await libLogin(email, password)
 
-  const { error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
-  })
-
-  if (error) {
-    redirect('/login?message=' + encodeURIComponent(error.message))
+  if (result.error) {
+    redirect('/login?message=' + encodeURIComponent(result.error))
   }
 
   revalidatePath('/', 'layout')
-  redirect('/vendor/dashboard')
+  if (result.role === 'admin') {
+    redirect('/admin/dashboard')
+  } else if (result.role === 'vendor') {
+    redirect('/vendor/dashboard')
+  } else {
+    redirect('/')
+  }
 }
 
-
+// NOTE: register action is not implemented here as we use the API route in RegisterForm.tsx
 export async function register(formData: FormData) {
-  const email = formData.get('email') as string
-  const password = formData.get('password') as string
-  const fullName = (formData.get('full_name') as string) || (formData.get('owner_name') as string)
-  
-  // Vendor specific
-  const businessName = formData.get('business_name') as string
-  const marketId = formData.get('market_id') as string
-  const stallNumber = formData.get('stall_number') as string
-  const contactNumber = formData.get('contact_number') as string
-
-  if (!email || !password || !fullName || !businessName || !marketId) {
-    redirect('/register?message=All required fields must be filled')
-  }
-
-  const supabase = await createClient()
-
-  // 1. Sign up the user
-  const { data: authData, error: authError } = await supabase.auth.signUp({
-    email,
-    password,
-    options: {
-      data: {
-        full_name: fullName,
-        role: 'vendor',
-      }
-    }
-  })
-
-  if (authError) {
-    redirect('/register?message=' + encodeURIComponent(authError.message))
-  }
-
-  if (authData.user) {
-    // 2. Create the vendor profile
-    const { error: vendorError } = await supabase
-      .from('vendors')
-      .insert({
-        user_id: authData.user.id,
-        business_name: businessName,
-        owner_name: fullName,
-        market_id: marketId,
-        stall_number: stallNumber,
-        contact_number: contactNumber,
-        is_approved: true, // Auto-approved
-      })
-
-    if (vendorError) {
-      // Note: Ideally we should delete the auth user if this fails, 
-      // but for simplicity we'll just redirect with error
-      redirect('/register?message=' + encodeURIComponent('User created but vendor profile failed: ' + vendorError.message))
-    }
-  }
-
-  redirect('/login?message=' + encodeURIComponent('Registration successful! You can now log in to your store.'))
+  redirect('/register?message=Please use the registration form')
 }

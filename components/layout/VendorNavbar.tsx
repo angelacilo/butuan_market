@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { Store, LogOut, UserCircle, Settings, Moon, Sun, MonitorSmartphone, CheckCircle2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { createClient } from '@/lib/supabase/client'
+import { logout } from '@/lib/auth'
 import { useTheme } from 'next-themes'
 import { useState, useTransition } from 'react'
 import { updateVendorProfile } from '@/lib/actions/vendor'
@@ -37,13 +37,12 @@ interface VendorNavbarProps {
 export default function VendorNavbar({ vendor }: VendorNavbarProps) {
   const pathname = usePathname()
   const router = useRouter()
-  const supabase = createClient()
-  const { theme, setTheme } = useTheme()
+    const { theme, setTheme } = useTheme()
   const [isActive, setIsActive] = useState(vendor.is_active)
   const [isPending, startTransition] = useTransition()
 
   const handleSignOut = async () => {
-    await supabase.auth.signOut()
+    await logout()
     window.location.href = '/'
   }
 

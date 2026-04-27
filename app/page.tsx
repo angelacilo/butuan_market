@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { createClient } from '@/lib/supabase/server'
+import { db } from '@/lib/db'
 import Hero from '@/components/home/Hero'
 import LivePriceTicker, { type TickerItem } from '@/components/home/LivePriceTicker'
 import CategoriesSection from '@/components/home/CategoriesSection'
@@ -17,80 +17,89 @@ export const metadata: Metadata = {
 export const revalidate = 60
 
 export default async function LandingPage() {
-  const supabase = await createClient()
-
+  // Execute MySQL queries instead of Supabase
   const [
-    { count: marketCount },
-    { count: vendorCount },
-    { count: productCount },
-    { data: marketsData },
-    { data: snapshot },
-    { data: categoriesData },
+    [marketCountRow],
+    [vendorCountRow],
+    [productCountRow],
+    [marketsData],
+    [snapshot],
+    [categoriesData],
   ] = await Promise.all([
-    supabase.from('markets').select('*', { count: 'exact', head: true }).eq('is_active', true),
-    supabase.from('vendors').select('*', { count: 'exact', head: true }).eq('is_approved', true),
-    supabase.from('products').select('*', { count: 'exact', head: true }),
-    supabase.from('markets').select(`
-      id, 
-      name, 
-      barangay, 
-      image_url, 
-      is_active,
-      vendors_count: vendors(count),
-      products_count: price_listings(count)
-    `).eq('is_active', true).order('name'),
-    supabase.from('price_listings').select(`
-      id, price, is_available, last_updated,
-      products ( name, unit ),
-      vendors ( business_name, stall_number ),
-      markets ( name )
-    `).eq('is_available', true).order('price', { ascending: true }).limit(5),
-    supabase.from('categories').select('id, name, icon').order('name'),
+    db.query('SELECT COUNT(*) as count FROM markets WHERE is_active = 1'),
+    db.query('SELECT COUNT(*) as count FROM vendors WHERE is_approved = 1'),
+    db.query('SELECT COUNT(*) as count FROM products'),
+    db.query(`
+      SELECT 
+        m.id, m.name, m.barangay, m.image_url, m.is_active,
+        (SELECT COUNT(*) FROM vendors v WHERE v.market_id = m.id) as vendors_count,
+        (SELECT COUNT(*) FROM price_listings pl INNER JOIN vendors v ON pl.vendor_id = v.id WHERE v.market_id = m.id) as products_count
+      FROM markets m
+      WHERE m.is_active = 1
+      ORDER BY m.name
+    `),
+    db.query(`
+      SELECT 
+        pl.id, pl.price, pl.is_available, pl.last_updated,
+        p.name as product_name, p.unit as product_unit,
+        v.business_name, v.stall_number,
+        m.name as market_name
+      FROM price_listings pl
+      INNER JOIN products p ON pl.product_id = p.id
+      INNER JOIN vendors v ON pl.vendor_id = v.id
+      INNER JOIN markets m ON v.market_id = m.id
+      WHERE pl.is_available = 1
+      ORDER BY pl.price ASC
+      LIMIT 5
+    `),
+    db.query('SELECT id, name, icon FROM categories ORDER BY name'),
   ])
 
-  const markets = (marketsData || []).map((m) => ({
-    ...m,
-    vendors_count: m.vendors_count?.[0]?.count || 0,
-    products_count: m.products_count?.[0]?.count || 0,
+  const marketCount = (marketCountRow as any)[0].count
+  const vendorCount = (vendorCountRow as any)[0].count
+  const productCount = (productCountRow as any)[0].count
+
+  const markets = (marketsData as any[] || []).map((m) => ({
+    id: m.id,
+    name: m.name,
+    barangay: m.barangay,
+    image_url: m.image_url,
+    is_active: !!m.is_active,
+    vendors_count: m.vendors_count || 0,
+    products_count: m.products_count || 0,
   })) as MarketWithStats[]
 
-  const { data: tickerListings } = await supabase
-    .from('price_listings')
-    .select(`id, price, last_updated, products ( name, unit )`)
-    .eq('is_available', true)
-    .order('last_updated', { ascending: false })
-    .limit(3)
+  // Fetch ticker items (last 3 updated)
+  const [tickerRows]: any = await db.query(`
+    SELECT pl.id, pl.price, pl.last_updated, p.name, p.unit
+    FROM price_listings pl
+    INNER JOIN products p ON pl.product_id = p.id
+    WHERE pl.is_available = 1
+    ORDER BY pl.last_updated DESC
+    LIMIT 3
+  `)
 
-  const tickerIds = (tickerListings || []).map((l) => l.id)
-  const { data: tickerHistories, error: historyError } =
-    tickerIds.length > 0
-      ? await supabase
-        .from('price_history')
-        .select('listing_id, price, recorded_at')
-        .in('listing_id', tickerIds)
-        .order('recorded_at', { ascending: false })
-      : { data: [] as { listing_id: string; price: number; recorded_at: string }[], error: null }
-
-  if (historyError) {
-    console.warn('[PRICE_HISTORY_TICKER]', historyError.message)
+  const tickerIds = tickerRows.map((l: any) => l.id)
+  let tickerHistories: any[] = []
+  
+  if (tickerIds.length > 0) {
+    const [historyRows]: any = await db.query(`
+      SELECT listing_id, price, recorded_at
+      FROM price_history
+      WHERE listing_id IN (?)
+      ORDER BY recorded_at DESC
+    `, [tickerIds])
+    tickerHistories = historyRows
   }
 
   const groupedHistory = new Map<string, { price: number; recorded_at: string }[]>()
-  for (const h of tickerHistories || []) {
+  for (const h of tickerHistories) {
     const arr = groupedHistory.get(h.listing_id) || []
     arr.push({ price: Number(h.price), recorded_at: h.recorded_at })
     groupedHistory.set(h.listing_id, arr)
   }
-  for (const arr of groupedHistory.values()) {
-    arr.sort(
-      (a, b) => new Date(b.recorded_at).getTime() - new Date(a.recorded_at).getTime()
-    )
-  }
 
-  const tickerItems: TickerItem[] = (tickerListings || []).map((row) => {
-    const product = Array.isArray(row.products) ? row.products[0] : row.products
-    const name = product?.name || 'Product'
-    const unit = product?.unit || 'unit'
+  const tickerItems: TickerItem[] = tickerRows.map((row: any) => {
     const current = Number(row.price)
     const hist = groupedHistory.get(row.id) || []
     let prev: number | undefined
@@ -104,41 +113,35 @@ export default async function LandingPage() {
 
     return {
       id: row.id,
-      name,
-      unit,
+      name: row.name,
+      unit: row.unit,
       price: current,
       changePct,
     }
   })
 
-  const snapshotRows: PriceSnapshot[] = ((snapshot as PriceSnapshot[] | null) || []).map(
-    (s: PriceSnapshot) => ({
-      ...s,
-      products: Array.isArray(s.products) ? s.products[0] : s.products,
-      vendors: Array.isArray(s.vendors) ? s.vendors[0] : s.vendors,
-      markets: Array.isArray(s.markets) ? s.markets[0] : s.markets,
-    })
-  )
-
-  void vendorCount
-  void productCount
-  void categoriesData
+  // Transform snapshot rows to match Expected PriceSnapshot type
+  const snapshotRows: PriceSnapshot[] = (snapshot as any[] || []).map((s: any) => ({
+    id: s.id,
+    price: s.price,
+    is_available: !!s.is_available,
+    last_updated: s.last_updated,
+    products: { name: s.product_name, unit: s.product_unit },
+    vendors: { business_name: s.business_name, stall_number: s.stall_number },
+    markets: { name: s.market_name }
+  })) as any
 
   // Fetch popular products for Hero tags
-  const { data: popularData } = await supabase
-    .from('price_listings')
-    .select('products(name)')
-    .limit(10)
+  const [popularRows]: any = await db.query(`
+    SELECT DISTINCT p.name
+    FROM price_listings pl
+    INNER JOIN products p ON pl.product_id = p.id
+    LIMIT 10
+  `)
   
-  const popularTags = Array.from(new Set((popularData || [])
-    .map(p => {
-      const product = Array.isArray(p.products) ? p.products[0] : p.products
-      return product?.name
-    })
-    .filter(Boolean)))
-    .slice(0, 4) as string[]
+  const popularTags = popularRows.map((p: any) => p.name).slice(0, 4)
 
-  // Calculate real-time insight from system data
+  // Calculate real-time insight
   let insight: { type: 'down' | 'up'; product: string; change: string; reason: string } | undefined
   const itemsWithChange = tickerItems.filter(item => item.changePct !== null)
   if (itemsWithChange.length > 0) {

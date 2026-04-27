@@ -2,7 +2,6 @@
  
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 import type { ComparisonListing, ProductWithCategory } from '@/lib/queries/compare'
 import InquiryTrigger from '@/components/public/InquiryTrigger'
 import PriceTrendChart from '@/components/compare/PriceTrendChart'
@@ -271,20 +270,17 @@ export default function ComparePageClient({
   /* ---- Fetch listings when product changes ---- */
   const fetchListings = useCallback(async (productId: string) => {
     setLoading(true)
-    const supabase = createClient()
-    const { data } = await supabase
-      .from('price_listings')
-      .select(`
-        id, price, is_available, last_updated, vendor_id, market_id, product_id,
-        products ( id, name, unit, image_url ),
-        vendors ( id, business_name, stall_number, contact_number, owner_name ),
-        markets ( id, name, barangay, address )
-      `)
-      .eq('product_id', productId)
-      .order('price', { ascending: true })
- 
-    setListings((data as unknown as ComparisonListing[]) || [])
-    setLoading(false)
+    try {
+      const res = await fetch(`/api/compare?productId=${productId}`)
+      if (!res.ok) throw new Error('Failed to fetch')
+      const data = await res.json()
+      setListings(data || [])
+    } catch (err) {
+      console.error(err)
+      setListings([])
+    } finally {
+      setLoading(false)
+    }
   }, [])
  
   useEffect(() => {

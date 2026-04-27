@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { getSession } from '@/lib/auth'
+import { db } from '@/lib/db'
 import { Clock, Store } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
@@ -8,19 +9,15 @@ import VendorAccountDropdown from '@/components/vendor/VendorAccountDropdown'
 import { selfApproveVendor } from '@/lib/actions/vendor'
 
 export default async function VendorLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-
-  if (!user) {
-    redirect('/login')
-  }
+  const session = await getSession()
+  if (!session) redirect('/login')
+  const user = session
 
   // Fetch vendor data
-  const { data: userVendors } = await supabase
-    .from('vendors')
-    .select('id, is_approved, created_at')
-    .eq('user_id', user.id)
-    .order('created_at', { ascending: true })
+  const [userVendors]: any = await db.query(
+    'SELECT id, is_approved, created_at FROM vendors WHERE user_id = ? ORDER BY created_at ASC',
+    [user.id]
+  )
 
   if (!userVendors || userVendors.length === 0) {
     redirect('/register')
@@ -30,37 +27,39 @@ export default async function VendorLayout({ children }: { children: React.React
 
   // Auto-approve for MVP
   if (!mainVendor.is_approved) {
-    await supabase.from('vendors').update({ is_approved: true }).eq('id', mainVendor.id)
+    await db.query('UPDATE vendors SET is_approved = 1 WHERE id = ?', [mainVendor.id])
   }
 
-  const { data: vendor } = await supabase
-    .from('vendors')
-    .select(`
-      id,
-      business_name,
-      owner_name,
-      stall_number,
-      contact_number,
-      is_approved,
-      is_active,
-      created_at,
-      market_id,
-      avatar_url,
-      markets ( id, name, barangay )
+  const [vendorRows]: any = await db.query(`
+    SELECT 
+      v.id,
+      v.business_name,
+      v.owner_name,
+      v.stall_number,
+      v.contact_number,
+      v.is_approved,
+      v.is_active,
+      v.created_at,
+      v.market_id,
+      v.avatar_url,
+      m.name as market_name,
+      m.barangay as market_barangay
+    FROM vendors v
+    LEFT JOIN markets m ON v.market_id = m.id
+    WHERE v.id = ?
+  `, [mainVendor.id])
 
-    `)
-    .eq('id', mainVendor.id)
-    .maybeSingle()
+  const vendor = vendorRows[0]
 
   if (!vendor) {
     redirect('/register')
   }
 
   // Fetch unread count for vendor sidebar
-  const { data: convs } = await supabase
-    .from('conversations')
-    .select('vendor_unread_count')
-    .eq('vendor_id', vendor.id)
+  const [convs]: any = await db.query(
+    'SELECT vendor_unread_count FROM conversations WHERE vendor_id = ?',
+    [vendor.id]
+  )
 
   const unreadCount = convs?.reduce((acc: number, c: any) => acc + (c.vendor_unread_count || 0), 0) || 0
 
@@ -71,7 +70,7 @@ export default async function VendorLayout({ children }: { children: React.React
     stall_number: vendor.stall_number,
     contact_number: vendor.contact_number,
     market_id: vendor.market_id,
-    market_name: (vendor.markets as any)?.name || 'Market'
+    market_name: vendor.market_name || 'Market'
   }
 
   // ── Pending Approval Screen ───────────────────────────────────────

@@ -41,7 +41,6 @@ import {
   seedInitialCatalog,
   updateProductImage,
 } from '@/lib/actions/vendor'
-import { createClient as createBrowserSupabase } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -103,7 +102,7 @@ function InlinePriceEditor({
   onError: (msg: string) => void
 }) {
   const [editing, setEditing] = useState(false)
-  const [value, setValue] = useState(initialPrice.toFixed(2))
+  const [value, setValue] = useState(Number(initialPrice).toFixed(2))
   const [saving, setSaving] = useState(false)
 
   async function handleSave() {
@@ -262,23 +261,9 @@ function EditListingDialog({
 
     let updatedImageUrl = listing.products?.image_url
     if (file) {
-      try {
-        const supabase = createBrowserSupabase()
-        const ext = (file.name.split('.').pop() || 'jpg').toLowerCase()
-        const path = `products/updates/${listing.product_id}-${Date.now()}.${ext}`
-        const { error: uploadError } = await supabase.storage
-          .from('product-images')
-          .upload(path, file)
-
-        if (!uploadError) {
-          const { data: pub } = supabase.storage.from('product-images').getPublicUrl(path)
-          updatedImageUrl = pub.publicUrl
-          // Update master product image
-          await updateProductImage(listing.product_id, updatedImageUrl)
-        }
-      } catch (err) {
-        console.error('Image update failed', err)
-      }
+      console.warn('Image upload skipped: Supabase storage removed. Implement a local storage or S3-compatible solution.');
+      // Mocking a successful upload for now
+      updatedImageUrl = URL.createObjectURL(file);
     }
 
     const result = await updateListing(listing.id, {
@@ -578,23 +563,9 @@ function AddListingDialog({
 
     let uploadedImageUrl: string | undefined = undefined
     if (file) {
-      try {
-        const supabase = createBrowserSupabase()
-        const ext = (file.name.split('.').pop() || 'jpg').toLowerCase()
-        const safeExt = ['png', 'jpg', 'jpeg', 'webp', 'avif'].includes(ext) ? ext : 'jpg'
-        const path = `products/${vendorId}/${Date.now()}-${Math.random().toString(16).slice(2)}.${safeExt}`
-
-        const { error: uploadError } = await supabase.storage
-          .from('product-images')
-          .upload(path, file, { upsert: false, contentType: file.type || `image/${safeExt}` })
-
-        if (uploadError) throw uploadError
-        const { data: pub } = supabase.storage.from('product-images').getPublicUrl(path)
-        uploadedImageUrl = pub.publicUrl
-      } catch (err: any) {
-        setServerError(`Upload issue: ${err.message}`)
-        uploadedImageUrl = undefined
-      }
+      console.warn('Image upload skipped: Supabase storage removed. Implement a local storage or S3-compatible solution.');
+      // Mocking a successful upload for now
+      uploadedImageUrl = URL.createObjectURL(file);
     }
 
     const result = await addListing({

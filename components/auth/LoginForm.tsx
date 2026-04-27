@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 import {
    Loader2,
    Mail,
@@ -32,8 +31,6 @@ export default function LoginForm() {
    const [email, setEmail] = useState('')
    const [password, setPassword] = useState('')
 
-   const supabase = createClient()
-
    const handleLogin = async (e: React.FormEvent) => {
       e.preventDefault()
       // Network Check
@@ -47,14 +44,17 @@ export default function LoginForm() {
       setError(null)
 
       try {
-         const { data, error: authError } = await supabase.auth.signInWithPassword({
-            email,
-            password
+         const res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
          })
 
-         if (authError) throw authError
+         const data = await res.json()
 
-         if (data.user) {
+         if (!res.ok) throw new Error(data.error || 'Login failed')
+
+         if (data.success) {
             // Check for redirect param first
             if (redirectPath && redirectPath.startsWith('/')) {
                await router.push(redirectPath)
@@ -62,80 +62,18 @@ export default function LoginForm() {
                return
             }
 
-            // Sequential Role Check
-
-            // 1. Check Admin
-            const { data: profile, error: profileError } = await supabase
-               .from('profiles')
-               .select('role')
-               .eq('id', data.user.id)
-               .maybeSingle()
-
-            if (profileError) {
-               console.error('[AUTH] Profile query error:', profileError)
-               throw new Error('Failed to fetch user profile')
-            }
-
-            if (profile && profile.role === 'admin') {
+            if (data.role === 'admin') {
                await router.push('/admin/dashboard')
-               router.refresh()
-               return
-            }
-
-            // 2. Check Vendor
-            const { data: vendor, error: vendorError } = await supabase
-               .from('vendors')
-               .select('id, is_approved')
-               .eq('user_id', data.user.id)
-               .maybeSingle()
-
-            if (vendorError) {
-               console.error('[AUTH] Vendor query error:', vendorError)
-               throw new Error('Failed to fetch vendor profile')
-            }
-
-            if (vendor) {
+            } else if (data.role === 'vendor') {
                await router.push('/vendor/dashboard')
-               router.refresh()
-               return
-            }
-
-            // 3. Check Buyer
-            const { data: buyer, error: buyerError } = await supabase
-               .from('buyer_profiles')
-               .select('id')
-               .eq('user_id', data.user.id)
-               .maybeSingle()
-
-            if (buyerError) {
-               console.error('[AUTH] Buyer profile query error:', buyerError)
-               throw new Error('Failed to fetch buyer profile')
-            }
-
-            if (buyer) {
+            } else {
                await router.push('/')
-               router.refresh()
-               return
             }
-
-            // Fallback
-            await supabase.auth.signOut()
-            setError('Account type could not be determined. Please contact support.')
+            router.refresh()
          }
       } catch (error: any) {
          console.warn('[AUTH] Login attempt failed:', error.message)
-         
-         if (error.message?.includes('Invalid login credentials') || error.message?.includes('invalid_credentials')) {
-            setError("The email or password you entered is incorrect. Please try again.")
-         } else if (error.message?.includes('Email not confirmed')) {
-            setError("Please verify your email before logging in. Check your inbox for a confirmation link.")
-         } else if (error.message?.includes('rate limit') || error.message?.includes('over_request_rate_limit')) {
-            setError("Too many login attempts. Please wait a few minutes and try again.")
-         } else if (error.message?.includes('fetch') || error.name === 'TypeError' || error.message?.includes('NetworkError')) {
-            setError("CRITICAL: SSL Handshake Failed or Connection Blocked. If you are using a local development server, ensure your Supabase certificate is trusted. Try refreshing or checking your network firewall.")
-         } else {
-            setError("Login failed. Please check your connection and try again.")
-         }
+         setError(error.message || 'Login failed. Please check your credentials.')
       } finally {
          setLoading(false)
       }

@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { getSession } from '@/lib/auth'
+import { db } from '@/lib/db'
 import ProductsManager from '@/components/vendor/ProductsManager'
 
 export const metadata = { title: 'Manage Products — Vendor Dashboard | Butuan City Market' }
@@ -9,40 +10,57 @@ export const metadata = { title: 'Manage Products — Vendor Dashboard | Butuan 
  * Handles data fetching for the current vendor's inventory and global product assets.
  */
 export default async function VendorProductsPage() {
-  const supabase = await createClient()
-  
-  // 1. Authenticate user - Redirect to login if no session exists
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/login')
+  const session = await getSession()
+  if (!session) redirect('/login')
+  const user = session
 
-  // 2. Fetch the vendor's profile associated with the authenticated user
-  const { data: vendor } = await supabase
-    .from('vendors')
-    .select('id, market_id')
-    .eq('user_id', user.id)
-    .single()
+  const [vendorRows]: any = await db.query(
+    'SELECT id, market_id FROM vendors WHERE user_id = ?',
+    [user.id]
+  )
+  const vendor = vendorRows[0]
 
-  // 3. Fallback: If authorized but no vendor profile exists, prompt for registration
   if (!vendor) redirect('/register')
 
-  // 4. Data Extraction - Retrieve the vendor's specific product listings
-  const { data: listings } = await supabase
-    .from('price_listings')
-    .select('id, price, is_available, stock_quantity, last_updated, product_id, products(id, name, unit, category_id, image_url, categories(name))')
-    .eq('vendor_id', vendor.id)
-    .order('last_updated', { ascending: false })
+  const [listingsRows]: any = await db.query(`
+    SELECT 
+      pl.id, pl.price, pl.is_available, pl.stock_quantity, pl.last_updated, pl.product_id,
+      p.name as product_name, p.unit as product_unit, p.category_id, p.image_url as product_image_url,
+      c.name as category_name
+    FROM price_listings pl
+    JOIN products p ON pl.product_id = p.id
+    JOIN categories c ON p.category_id = c.id
+    WHERE pl.vendor_id = ?
+    ORDER BY pl.last_updated DESC
+  `, [vendor.id])
 
-  // 5. Fetch Global Asset Catalog - For product selection and dropdowns
-  const { data: allProducts } = await supabase
-    .from('products')
-    .select('id, name, unit, category_id, image_url, categories(name)')
-    .order('name')
+  const listings = listingsRows.map((row: any) => ({
+    ...row,
+    products: {
+      id: row.product_id,
+      name: row.product_name,
+      unit: row.product_unit,
+      category_id: row.category_id,
+      image_url: row.product_image_url,
+      categories: { name: row.category_name }
+    }
+  }))
 
-  // 6. Fetch available market categories
-  const { data: categories } = await supabase
-    .from('categories')
-    .select('id, name, icon')
-    .order('name')
+  const [allProductsRows]: any = await db.query(`
+    SELECT p.id, p.name, p.unit, p.category_id, p.image_url, c.name as category_name
+    FROM products p
+    JOIN categories c ON p.category_id = c.id
+    ORDER BY p.name
+  `)
+
+  const allProducts = allProductsRows.map((row: any) => ({
+    ...row,
+    categories: { name: row.category_name }
+  }))
+
+  const [categories]: any = await db.query(
+    'SELECT id, name, icon FROM categories ORDER BY name'
+  )
 
   return (
     <div className="flex-1 overflow-y-auto p-6 sm:p-10 lg:p-14 custom-scrollbar h-full">

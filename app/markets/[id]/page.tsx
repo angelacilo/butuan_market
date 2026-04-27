@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+import { db } from '@/lib/db'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -16,34 +16,31 @@ interface MarketDetailPageProps {
 
 export default async function MarketDetailPage({ params }: MarketDetailPageProps) {
   const { id } = await params
-  const supabase = await createClient()
+  const [marketResult]: any = await db.query(`
+    SELECT id, name, barangay, address, description, image_url
+    FROM markets
+    WHERE id = ?
+  `, [id])
 
-  // Fetch all relevant data in parallel
-  const [marketResult, vendorsCountResult, productsCountResult] = await Promise.all([
-    supabase
-      .from('markets')
-      .select('id, name, barangay, address, description, image_url')
-      .eq('id', id)
-      .single(),
-    supabase
-      .from('vendors')
-      .select('id', { count: 'exact', head: true })
-      .eq('market_id', id)
-      .eq('is_approved', true),
-    supabase
-      .from('price_listings')
-      .select('id', { count: 'exact', head: true })
-      .eq('market_id', id)
-      .eq('is_available', true),
-  ])
-
-  const market = marketResult.data
-  if (!market || marketResult.error) {
+  const market = marketResult?.[0]
+  if (!market) {
     notFound()
   }
 
-  const vendorsCount = vendorsCountResult.count || 0
-  const productsCount = productsCountResult.count || 0
+  const [vendorsCountResult]: any = await db.query(`
+    SELECT COUNT(*) as count
+    FROM vendors
+    WHERE market_id = ? AND is_approved = true
+  `, [id])
+
+  const [productsCountResult]: any = await db.query(`
+    SELECT COUNT(*) as count
+    FROM price_listings
+    WHERE market_id = ? AND is_available = true
+  `, [id])
+
+  const vendorsCount = vendorsCountResult?.[0]?.count || 0
+  const productsCount = productsCountResult?.[0]?.count || 0
 
   return (
     <div className="min-h-screen bg-white dark:bg-[#050a05] flex flex-col transition-colors duration-500">

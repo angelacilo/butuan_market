@@ -1,5 +1,4 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { ChevronLeft } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -45,25 +44,20 @@ export default async function ProductsPage({
   const { category } = await searchParams
   const categoryName = category ? SLUG_TO_CATEGORY[category] : null
 
-  const supabase = await createClient()
-
-  // Build query — filter by category if one is specified
-  let query = supabase
-    .from('price_listings')
-    .select(`
-      id, price, is_available, vendor_id, product_id,
-      products!inner(name, unit, categories!inner(name)),
-      vendors(business_name, stall_number, contact_number),
-      markets(name, barangay)
-    `)
-    .eq('is_available', true)
-    .order('price', { ascending: true })
-
+  // Fetch from our new MySQL API route
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+  const apiUrl = new URL(`${baseUrl}/api/products`)
   if (categoryName) {
-    query = query.eq('products.categories.name', categoryName)
+    apiUrl.searchParams.set('category', categoryName)
   }
 
-  const { data: listings } = await query
+  const res = await fetch(apiUrl.toString(), { cache: 'no-store' })
+  
+  if (!res.ok) {
+    throw new Error('Failed to fetch products')
+  }
+
+  const listings = await res.json()
   const typedListings = (listings || []) as SearchListing[]
 
   // If no category and no listings, redirect to search

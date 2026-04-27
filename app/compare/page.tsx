@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
-import { createClient } from '@/lib/supabase/server'
+import { db } from '@/lib/db'
 import { fetchComparisonData, fetchProductsWithCategories } from '@/lib/queries/compare'
 import ComparePageClient from '@/components/compare/ComparePageClient'
 import Loading from './loading'
@@ -16,14 +16,12 @@ export async function generateMetadata(
   const productId = params.product
 
   if (productId) {
-    const supabase = await createClient()
-    const { data } = await supabase
-      .from('products')
-      .select('name')
-      .eq('id', productId)
-      .single()
+    const [productResult]: any = await db.query(
+      'SELECT name FROM products WHERE id = ?',
+      [productId]
+    )
 
-    const productName = data?.name ?? 'Product'
+    const productName = productResult?.[0]?.name ?? 'Product'
 
     return {
       title: `Compare ${productName} prices — Butuan Market IS`,

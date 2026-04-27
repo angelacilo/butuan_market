@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import {
   ResponsiveContainer,
   LineChart,
@@ -46,52 +45,18 @@ export default function PriceTrendChart({ productId }: PriceTrendChartProps) {
   useEffect(() => {
     if (!productId) return
 
-    const supabase = createClient()
-    setLoading(true)
-
     async function loadHistory() {
-      const thirtyDaysAgo = new Date()
-      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
+      try {
+        const res = await fetch(`/api/products/${productId}/history`)
+        if (!res.ok) throw new Error('Failed to fetch history')
+        const history = await res.json()
 
-      // First get listing ids for this product
-      const { data: listings } = await supabase
-        .from('price_listings')
-        .select('id, market_id, markets ( id, name )')
-        .eq('product_id', productId)
-
-      if (!listings || listings.length === 0) {
-        setChartData([])
-        setMarketNames([])
-        setLoading(false)
-        return
-      }
-
-      const listingIds = listings.map((l: any) => l.id)
-
-      // Build a map of listingId -> marketName
-      const listingMarketMap: Record<string, string> = {}
-      listings.forEach((l: any) => {
-        if (l.markets?.name) {
-          listingMarketMap[l.id] = l.markets.name
+        if (!history || history.length === 0) {
+          setChartData([])
+          setMarketNames([])
+          setLoading(false)
+          return
         }
-      })
-
-      const { data: history, error: historyError } = await supabase
-        .from('price_history')
-        .select('listing_id, price, recorded_at')
-        .in('listing_id', listingIds)
-        .gte('recorded_at', thirtyDaysAgo.toISOString())
-        .order('recorded_at', { ascending: true })
-
-      if (historyError || !history || history.length === 0) {
-        if (historyError) {
-          console.warn('[PRICE_HISTORY_FETCH]', historyError.message)
-        }
-        setChartData([])
-        setMarketNames([])
-        setLoading(false)
-        return
-      }
 
       // Transform into chart format
       const dateMap: Record<string, Record<string, number>> = {}
@@ -99,7 +64,7 @@ export default function PriceTrendChart({ productId }: PriceTrendChartProps) {
 
       history.forEach((h: any) => {
         const date = formatShortDate(h.recorded_at)
-        const market = listingMarketMap[h.listing_id]
+        const market = h.market_name
         if (!market) return
         marketsSet.add(market)
         if (!dateMap[date]) dateMap[date] = {}
@@ -120,7 +85,13 @@ export default function PriceTrendChart({ productId }: PriceTrendChartProps) {
       setMarketNames(uniqueMarkets)
       setChartData(points)
       setLoading(false)
+    } catch (err) {
+      console.error(err)
+      setChartData([])
+      setMarketNames([])
+      setLoading(false)
     }
+  }
 
     loadHistory()
   }, [productId])

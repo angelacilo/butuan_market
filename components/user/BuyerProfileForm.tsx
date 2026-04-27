@@ -1,7 +1,6 @@
 'use client'
  
 import { useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { 
@@ -27,23 +26,27 @@ export default function BuyerProfileForm({ userId, initialData }: BuyerProfileFo
   const [formData, setFormData] = useState(initialData)
   const [loading, setLoading] = useState(false)
   const [saved, setSaved] = useState(false)
-  const supabase = createClient()
- 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
     setSaved(false)
  
     try {
-      const { error } = await supabase
-        .from('buyer_profiles')
-        .upsert({
-          user_id: userId,
+      const response = await fetch('/api/user/profile', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
           ...formData,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'user_id' })
- 
-      if (error) throw error
+          user_id: userId
+        })
+      })
+
+      if (!response.ok) {
+        throw new Error('Failed to update profile')
+      }
+
       setSaved(true)
       setTimeout(() => setSaved(false), 3000)
     } catch (error) {

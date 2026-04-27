@@ -1,7 +1,7 @@
 'use client'
  
 import { useState, useEffect } from 'react'
-import { createClient } from '@/lib/supabase/client'
+
 import InquiryForm from './InquiryForm'
 import LoginRequiredDialog from './LoginRequiredDialog'
 import { Button } from '@/components/ui/button'
@@ -41,26 +41,42 @@ export default function InquiryTrigger({
   const [showLoginPrompt, setShowLoginPrompt] = useState(false)
   const [hasSession, setHasSession] = useState<boolean | null>(null)
   
-  const supabase = createClient()
- 
   useEffect(() => {
     async function checkSession() {
-      const { data: { session } } = await supabase.auth.getSession()
-      setHasSession(!!session)
+      try {
+        const res = await fetch('/api/user/me')
+        if (res.ok) {
+          const user = await res.json()
+          setHasSession(!!user?.id)
+        } else {
+          setHasSession(false)
+        }
+      } catch {
+        setHasSession(false)
+      }
     }
     checkSession()
-  }, [supabase])
+  }, [])
  
   const handleTrigger = async () => {
     // If we don't know the session yet, check it now
     if (hasSession === null) {
-      const { data: { session } } = await supabase.auth.getSession()
-      const isAuthed = !!session
-      setHasSession(isAuthed)
-      if (!isAuthed) {
+      try {
+        const res = await fetch('/api/user/me')
+        let isAuthed = false
+        if (res.ok) {
+          const user = await res.json()
+          isAuthed = !!user?.id
+        }
+        setHasSession(isAuthed)
+        if (!isAuthed) {
+          setShowLoginPrompt(true)
+        } else {
+          setShowInquiryForm(true)
+        }
+      } catch {
+        setHasSession(false)
         setShowLoginPrompt(true)
-      } else {
-        setShowInquiryForm(true)
       }
       return
     }

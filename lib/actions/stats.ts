@@ -1,6 +1,6 @@
 'use server'
 
-import { createClient } from '@/lib/supabase/server'
+import { db } from '@/lib/db'
 
 /**
  * Aggregates public statistics for the About and landing pages.
@@ -8,29 +8,15 @@ import { createClient } from '@/lib/supabase/server'
  * estimate for visual engagement.
  */
 export async function getAboutStats() {
-  const supabase = await createClient()
-  
   try {
-    // 1. Total Verified Vendors - Head-only count for performance
-    const { count: vendorCount } = await supabase
-      .from('vendors')
-      .select('*', { count: 'exact', head: true })
+    const [vendorResult]: any = await db.query('SELECT COUNT(*) as count FROM vendors')
+    const vendorCount = vendorResult?.[0]?.count || 0
 
-    // 2. Total Public Markets - Head-only count
-    const { count: marketCount } = await supabase
-      .from('markets')
-      .select('*', { count: 'exact', head: true })
+    const [marketResult]: any = await db.query('SELECT COUNT(*) as count FROM markets')
+    const marketCount = marketResult?.[0]?.count || 0
 
-    // 3. Weekly Visitors - Simulations
-    // Fetches a baseline from system_settings and applies a sinusoidal 
-    // traffic multiplier based on the current hour of the day.
-    const { data: visitorSetting } = await supabase
-      .from('system_settings')
-      .select('value')
-      .eq('key', 'weekly_visitors_base')
-      .maybeSingle()
-
-    const baseVisitors = visitorSetting ? parseInt(visitorSetting.value) : 15000
+    const [visitorSetting]: any = await db.query('SELECT setting_value FROM system_settings WHERE setting_key = ?', ['weekly_visitors_base'])
+    const baseVisitors = visitorSetting?.[0] ? parseInt(visitorSetting[0].setting_value) : 15000
     
     // Dynamic offset: Higher traffic during midday, lower at night
     const hour = new Date().getHours()

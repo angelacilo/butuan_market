@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+import { db } from '@/lib/db'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { MapPin, Phone, Store, ChevronLeft, Clock } from 'lucide-react'
@@ -14,29 +14,28 @@ export const dynamic = 'force-dynamic'
 
 export default async function StallProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const supabase = await createClient()
+  const [vendorRows]: any = await db.query(`
+    SELECT 
+      v.id, v.business_name, v.owner_name, v.contact_number, v.stall_number,
+      v.is_approved, v.market_id, v.opening_time, v.closing_time,
+      m.id as m_id, m.name as m_name, m.barangay as m_barangay
+    FROM vendors v
+    LEFT JOIN markets m ON v.market_id = m.id
+    WHERE v.id = ?
+  `, [id])
 
-  // Fetch the Stall details securely
-  const { data: vendor, error } = await supabase
-    .from('vendors')
-    .select(`
-      id,
-      business_name,
-      owner_name,
-      contact_number,
-      stall_number,
-      is_approved,
-      market_id,
-      opening_time,
-      closing_time,
-      markets ( id, name, barangay )
-    `)
-    .eq('id', id)
-    .single()
-
-  // Ensure stall exists and is approved before displaying it publicly
-  if (error || !vendor || !vendor.is_approved) {
+  if (!vendorRows || vendorRows.length === 0) {
     notFound()
+  }
+
+  const v = vendorRows[0]
+  if (!v.is_approved) {
+    notFound()
+  }
+
+  const vendor = {
+    ...v,
+    markets: { id: v.m_id, name: v.m_name, barangay: v.m_barangay }
   }
  
   // Calculate if open
@@ -63,23 +62,34 @@ export default async function StallProfilePage({ params }: { params: Promise<{ i
   }
 
   // Fetch specifically this stall's live prices to render the grid
-  const { data: listings } = await supabase
-    .from('price_listings')
-    .select(`
-      id, 
-      price, 
-      is_available,
-      vendor_id,
-      stock_quantity,
-      products ( name, unit, image_url, categories ( name ) ),
-      vendors ( id, business_name, stall_number, contact_number ),
-      markets ( name )
-    `)
-    .eq('vendor_id', vendor.id)
-    .eq('is_available', true)
+  const [listingRows]: any = await db.query(`
+    SELECT 
+      l.id, l.price, l.is_available, l.vendor_id, l.stock_quantity,
+      p.name as product_name, p.unit as product_unit, p.image_url as product_image,
+      c.name as category_name,
+      v.id as v_id, v.business_name, v.stall_number, v.contact_number,
+      m.name as market_name
+    FROM price_listings l
+    JOIN products p ON l.product_id = p.id
+    LEFT JOIN categories c ON p.category_id = c.id
+    JOIN vendors v ON l.vendor_id = v.id
+    LEFT JOIN markets m ON l.market_id = m.id
+    WHERE l.vendor_id = ? AND l.is_available = true
+  `, [vendor.id])
+
+  const listings = listingRows.map((r: any) => ({
+    id: r.id,
+    price: Number(r.price),
+    is_available: r.is_available === 1 || r.is_available === true,
+    vendor_id: r.vendor_id,
+    stock_quantity: r.stock_quantity,
+    products: { name: r.product_name, unit: r.product_unit, image_url: r.product_image, categories: { name: r.category_name } },
+    vendors: { id: r.v_id, business_name: r.business_name, stall_number: r.stall_number, contact_number: r.contact_number },
+    markets: { name: r.market_name }
+  }))
 
   const productsCount = listings?.length || 0
-  const stockCount = listings?.reduce((acc, curr) => acc + (curr.stock_quantity || 0), 0) || 0
+  const stockCount = listings?.reduce((acc: number, curr: any) => acc + (curr.stock_quantity || 0), 0) || 0
 
   return (
     <div className="min-h-screen bg-white dark:bg-[#050a05] flex flex-col transition-colors duration-500">

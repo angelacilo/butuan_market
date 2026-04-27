@@ -4,11 +4,10 @@ import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { createClient } from '@/lib/supabase/client'
+import { verifyOtpAndChangePassword } from '@/lib/actions/auth'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Lock, Eye, EyeOff, Loader2, AlertCircle, ArrowRight } from 'lucide-react'
-import Link from 'next/link'
 import { cn } from '@/lib/utils'
 
 const newPasswordSchema = z
@@ -33,6 +32,8 @@ const newPasswordSchema = z
 type NewPasswordValues = z.infer<typeof newPasswordSchema>
 
 interface NewPasswordStepProps {
+  email: string
+  token: string
   onSuccess: () => void
 }
 
@@ -45,7 +46,7 @@ function getPasswordStrength(password: string): number {
   return score
 }
 
-export default function NewPasswordStep({ onSuccess }: NewPasswordStepProps) {
+export default function NewPasswordStep({ email, token, onSuccess }: NewPasswordStepProps) {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -69,22 +70,23 @@ export default function NewPasswordStep({ onSuccess }: NewPasswordStepProps) {
     setSubmitting(true)
     setError('')
 
-    const supabase = createClient()
-    const { error: updateError } = await supabase.auth.updateUser({
-      password: data.password,
+    const res = await verifyOtpAndChangePassword({
+      email,
+      token,
+      newPassword: data.password,
     })
 
     setSubmitting(false)
 
-    if (updateError) {
-      const msg = updateError.message.toLowerCase()
+    if (res.error) {
+      const msg = res.error.toLowerCase()
       if (msg.includes('same password') || msg.includes('different from')) {
         setError('New password must be different from your old one.')
       } else if (msg.includes('session') || msg.includes('auth session missing')) {
         setError('Session expired. Please restart the process.')
         setSessionExpired(true)
       } else {
-        setError(updateError.message || 'Failed to update password.')
+        setError(res.error || 'Failed to update password.')
       }
       return
     }

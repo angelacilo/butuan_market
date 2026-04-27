@@ -2,7 +2,6 @@
  
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 import { startConversation } from '@/lib/actions/messenger'
 import {
   Dialog,

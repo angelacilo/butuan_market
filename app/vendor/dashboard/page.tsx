@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { getSession } from '@/lib/auth'
+import { db } from '@/lib/db'
 import { Card, CardContent } from '@/components/ui/card'
 import { Package, MessageSquare, TrendingUp } from 'lucide-react'
 import Link from 'next/link'
@@ -7,42 +8,40 @@ import Link from 'next/link'
 export const metadata = { title: 'Overview — Vendor Dashboard | Butuan City Market' }
 
 export default async function VendorDashboardPage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/login')
+  const session = await getSession()
+  if (!session) redirect('/login')
+  const user = session
 
-  const { data: vendor } = await supabase
-    .from('vendors')
-    .select('id, business_name, is_approved')
-    .eq('user_id', user.id)
-    .maybeSingle()
+  const [vendorRows]: any = await db.query(
+    'SELECT id, business_name, is_approved FROM vendors WHERE user_id = ?',
+    [user.id]
+  )
+  const vendor = vendorRows[0]
 
   if (!vendor) redirect('/register')
 
   const [
-    { count: activeCount },
-    { count: totalCount },
-    { count: unreadCount },
-  ] = await Promise.all([
-    supabase
-      .from('price_listings')
-      .select('*', { count: 'exact', head: true })
-      .eq('vendor_id', vendor.id)
-      .eq('is_available', true),
-    supabase
-      .from('price_listings')
-      .select('*', { count: 'exact', head: true })
-      .eq('vendor_id', vendor.id),
-    supabase
-      .from('conversations')
-      .select('vendor_unread_count', { count: 'exact' })
-      .eq('vendor_id', vendor.id)
-      .gt('vendor_unread_count', 0),
+    [activeCountRow],
+    [totalCountRow],
+    [unreadCountRow],
+  ]: any = await Promise.all([
+    db.query(
+      'SELECT COUNT(*) as count FROM price_listings WHERE vendor_id = ? AND is_available = 1',
+      [vendor.id]
+    ),
+    db.query(
+      'SELECT COUNT(*) as count FROM price_listings WHERE vendor_id = ?',
+      [vendor.id]
+    ),
+    db.query(
+      'SELECT COUNT(*) as count FROM conversations WHERE vendor_id = ? AND vendor_unread_count > 0',
+      [vendor.id]
+    ),
   ])
 
-  const active = activeCount ?? 0
-  const total = totalCount ?? 0
-  const unread = unreadCount ?? 0
+  const active = activeCountRow[0].count ?? 0
+  const total = totalCountRow[0].count ?? 0
+  const unread = unreadCountRow[0].count ?? 0
   const stockRate = total > 0 ? Math.round((active / total) * 100) : 0
 
   const now = new Date()

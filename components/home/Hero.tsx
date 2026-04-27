@@ -163,7 +163,7 @@ export default function Hero({
                 {tickerItems.map((item, idx) => (
                   <div key={idx} className="flex items-center gap-3">
                     <span className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase">{item.name}</span>
-                    <span className="text-sm font-black text-gray-900 dark:text-white">₱{item.price.toFixed(2)} /{item.unit}</span>
+                    <span className="text-sm font-black text-gray-900 dark:text-white">₱{Number(item.price).toFixed(2)} /{item.unit}</span>
                     {item.change !== null ? (
                       <div className={cn(
                         "flex items-center gap-0.5 text-[10px] font-black",
@@ -181,7 +181,7 @@ export default function Hero({
                 {tickerItems.map((item, idx) => (
                   <div key={`clone-${idx}`} className="flex items-center gap-3">
                     <span className="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase">{item.name}</span>
-                    <span className="text-sm font-black text-gray-900 dark:text-white">₱{item.price.toFixed(2)} /{item.unit}</span>
+                    <span className="text-sm font-black text-gray-900 dark:text-white">₱{Number(item.price).toFixed(2)} /{item.unit}</span>
                     {item.change !== null ? (
                       <div className={cn(
                         "flex items-center gap-0.5 text-[10px] font-black",

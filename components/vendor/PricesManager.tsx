@@ -23,7 +23,7 @@ export default function PricesManager({ listings }: Props) {
     Object.fromEntries(listings.map((l) => [l.id, l.price]))
   )
   const [currentPrices, setCurrentPrices] = useState<Record<string, string>>(
-    Object.fromEntries(listings.map((l) => [l.id, l.price.toFixed(2)]))
+    Object.fromEntries(listings.map((l) => [l.id, Number(l.price).toFixed(2)]))
   )
   const [saving, setSaving] = useState(false)
   const [success, setSuccess] = useState(false)

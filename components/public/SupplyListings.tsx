@@ -26,7 +26,6 @@ import {
 } from "@/components/ui/select"
 import InquiryTrigger from './InquiryTrigger'
 import { addToCanvass } from '@/lib/actions/canvass'
-import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 
 interface Listing {
@@ -65,63 +64,29 @@ export default function SupplyListings({ marketId, marketName = '', vendorId }: 
   const [search, setSearch] = useState('')
   const [activeCategory, setActiveCategory] = useState('All')
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'info' } | null>(null)
-  const supabase = createClient()
-
   const fetchListings = useCallback(async () => {
-    const query = supabase
-      .from('price_listings')
-      .select(`
-        id, 
-        price, 
-        is_available, 
-        vendor_id,
-        product_id,
-        products (
-          name, 
-          unit,
-          image_url,
-          categories ( name )
-        ),
-        vendors (
-          id,
-          business_name,
-          stall_number,
-          contact_number
-        )
-      `)
-      .eq('market_id', marketId)
-      .eq('is_available', true)
-    
-    if (vendorId) {
-      query.eq('vendor_id', vendorId)
+    try {
+      const params = new URLSearchParams()
+      if (marketId) params.append('marketId', marketId)
+      if (vendorId) params.append('vendorId', vendorId)
+      
+      const res = await fetch(`/api/listings?${params.toString()}`)
+      if (res.ok) {
+        const data = await res.json()
+        setListings(data)
+      }
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setLoading(false)
     }
-
-    const { data } = await query
-    if (data) {
-      setListings(data as any)
-    }
-    setLoading(false)
-  }, [marketId, vendorId, supabase])
+  }, [marketId, vendorId])
 
   useEffect(() => {
     fetchListings()
-
-    const channel = supabase
-      .channel(`market-listings-${marketId}`)
-      .on('postgres_changes', {
-        event: '*', 
-        schema: 'public',
-        table: 'price_listings',
-        filter: vendorId ? `vendor_id=eq.${vendorId}` : `market_id=eq.${marketId}`
-      }, () => {
-        fetchListings()
-      })
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
-    }
-  }, [marketId, fetchListings, supabase])
+    const pollInterval = setInterval(fetchListings, 15000)
+    return () => clearInterval(pollInterval)
+  }, [fetchListings])
 
   const categories = useMemo(() => {
     const cats = new Set<string>()
@@ -143,8 +108,20 @@ export default function SupplyListings({ marketId, marketName = '', vendorId }: 
   }, [listings, activeCategory, search])
 
   const handleAddToCanvass = async (productId: string) => {
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session) {
+    try {
+      const resSession = await fetch('/api/user/me')
+      if (!resSession.ok) {
+        setToast({ message: 'Please login to use canvass', type: 'info' })
+        setTimeout(() => setToast(null), 2000)
+        return
+      }
+      const session = await resSession.json()
+      if (!session || !session.id) {
+        setToast({ message: 'Please login to use canvass', type: 'info' })
+        setTimeout(() => setToast(null), 2000)
+        return
+      }
+    } catch (e) {
       setToast({ message: 'Please login to use canvass', type: 'info' })
       setTimeout(() => setToast(null), 2000)
       return

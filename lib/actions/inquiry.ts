@@ -1,6 +1,6 @@
 'use server'
 
-import { createClient } from '@/lib/supabase/server'
+import { db } from '@/lib/db'
 import { z } from 'zod'
 
 const inquirySchema = z.object({
@@ -13,26 +13,23 @@ const inquirySchema = z.object({
 })
 
 export async function submitInquiry(formData: z.infer<typeof inquirySchema>) {
-  const supabase = await createClient()
-
   const validated = inquirySchema.safeParse(formData)
   if (!validated.success) {
     return { success: false, error: validated.error.issues[0].message }
   }
 
-  const { error } = await supabase
-    .from('inquiries')
-    .insert([
-      {
-        vendor_id: validated.data.vendor_id,
-        listing_id: validated.data.listing_id,
-        buyer_name: validated.data.buyer_name,
-        buyer_contact: validated.data.buyer_contact,
-        message: validated.data.message,
-      }
-    ])
-
-  if (error) {
+  try {
+    await db.query(
+      'INSERT INTO inquiries (vendor_id, listing_id, buyer_name, buyer_contact, message) VALUES (?, ?, ?, ?, ?)',
+      [
+        validated.data.vendor_id,
+        validated.data.listing_id,
+        validated.data.buyer_name,
+        validated.data.buyer_contact,
+        validated.data.message
+      ]
+    )
+  } catch (error) {
     console.error('Error submitting inquiry:', error)
     return { success: false, error: 'Failed to send inquiry. Please try again later.' }
   }

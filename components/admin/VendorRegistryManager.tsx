@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { createClient } from '@/lib/supabase/client'
+
 import { 
   Search, 
   Filter, 
@@ -41,8 +41,6 @@ export default function VendorRegistryManager() {
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'approved'>('all')
   const [actionLoading, setActionLoading] = useState<string | null>(null)
   
-  const supabase = createClient()
-
   useEffect(() => {
     fetchVendors()
   }, [])
@@ -50,24 +48,10 @@ export default function VendorRegistryManager() {
   const fetchVendors = async () => {
     setLoading(true)
     try {
-      const { data, error } = await supabase
-        .from('vendors')
-        .select(`
-          *,
-          markets (
-            name
-          )
-        `)
-        .order('created_at', { ascending: false })
-
-      if (error) throw error
-
-      const formattedVendors = data.map((v: any) => ({
-        ...v,
-        market_name: v.markets?.name || 'N/A'
-      }))
-
-      setVendors(formattedVendors)
+      const res = await fetch('/api/admin/vendors')
+      if (!res.ok) throw new Error('Failed to fetch vendors')
+      const data = await res.json()
+      setVendors(data)
     } catch (error: any) {
       console.error('Error fetching vendors:', error.message)
       toast.error('Failed to load vendor registry')
@@ -79,12 +63,12 @@ export default function VendorRegistryManager() {
   const handleToggleApproval = async (vendorId: string, currentStatus: boolean) => {
     setActionLoading(vendorId)
     try {
-      const { error } = await supabase
-        .from('vendors')
-        .update({ is_approved: !currentStatus })
-        .eq('id', vendorId)
-
-      if (error) throw error
+      const res = await fetch(`/api/admin/vendors/${vendorId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_approved: !currentStatus })
+      })
+      if (!res.ok) throw new Error('Failed to update vendor')
 
       setVendors(prev => prev.map(v => 
         v.id === vendorId ? { ...v, is_approved: !currentStatus } : v

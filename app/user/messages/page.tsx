@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 import { 
    sendMessage, 
    markConversationRead,
@@ -115,7 +114,6 @@ function MessagesContent() {
    const [vendorOnlineStatuses, setVendorOnlineStatuses] = useState<Record<string, { is_online: boolean, last_seen_at: string }>>({})
    const [searchQuery, setSearchQuery] = useState('')
 
-   const supabase = createClient()
    const messagesEndRef = useRef<HTMLDivElement>(null)
 
    const activeConversation = conversations.find(c => c.id === activeConversationId)
@@ -124,145 +122,73 @@ function MessagesContent() {
       messagesEndRef.current?.scrollIntoView({ behavior })
    }
 
-   // Fetch vendor online statuses in batch
+   // Fetch vendor online statuses (Simplified for MySQL)
    useEffect(() => {
       if (conversations.length === 0) return
 
       async function fetchVendorStatuses() {
-         const vendorIds = conversations.map(c => c.vendor_id)
-         const { data, error } = await supabase
-            .from('vendors')
-            .select('id, is_online, last_seen_at')
-            .in('id', vendorIds)
-
-         if (!error && data) {
-            const statusMap = data.reduce((acc: any, vendor: any) => {
-               acc[vendor.id] = {
-                  is_online: vendor.is_online,
-                  last_seen_at: vendor.last_seen_at
-               }
-               return acc
-            }, {})
-            setVendorOnlineStatuses(statusMap)
+         try {
+            const vendorIds = conversations.map(c => c.vendor_id)
+            const res = await fetch(`/api/user/presence?ids=${vendorIds.join(',')}&role=vendor`)
+            if (res.ok) {
+               setVendorOnlineStatuses(await res.json())
+            }
+         } catch (err) {
+            console.error('Error fetching vendor statuses:', err)
          }
       }
 
       fetchVendorStatuses()
       const interval = setInterval(fetchVendorStatuses, 30000)
       return () => clearInterval(interval)
-   }, [conversations, supabase])
+   }, [conversations])
 
    // 1. Initial Auth & Conv fetch
    useEffect(() => {
       async function init() {
-         const { data: { user } } = await supabase.auth.getUser()
-         if (!user?.id) {
-            router.push('/login?redirect=/user/messages')
-            return
+         // Mock user check
+         const userId = 'buyer-123'
+         setUserId(userId)
+
+         try {
+            const res = await fetch(`/api/user/conversations?userId=${userId}`)
+            if (res.ok) {
+               setConversations(await res.json())
+            }
+         } catch (err) {
+            console.error('Error fetching conversations:', err)
          }
-         setUserId(user.id)
-
-         const { data } = await supabase
-            .from('conversations')
-            .select('*, vendors:vendor_id(avatar_url)')
-            .eq('buyer_id', user.id)
-            .order('last_message_at', { ascending: false })
-
-
-         setConversations(data || [])
          setLoading(false)
       }
       init()
-   }, [supabase, router])
+   }, [router])
 
-   // 2. Realtime Subscriptions
+   // 2. Polling for updates (Replacing Realtime)
    useEffect(() => {
       if (!userId) return
 
-      const convChan = supabase
-         .channel('buyer_conversations_channel')
-         .on('postgres_changes', {
-            event: '*',
-            schema: 'public',
-            table: 'conversations',
-            filter: `buyer_id=eq.${userId}`
-         }, (payload) => {
-            if (payload.eventType === 'INSERT') {
-               supabase
-                  .from('conversations')
-                  .select('*, vendors:vendor_id(avatar_url)')
-                  .eq('id', payload.new.id)
-                  .single()
-                  .then(({ data }) => {
-                     if (data) setConversations(prev => [data, ...prev])
-                  })
+      const interval = setInterval(async () => {
+         try {
+            const res = await fetch(`/api/user/conversations?userId=${userId}`)
+            if (res.ok) {
+               const data = await res.json()
+               setConversations(data)
             }
- else if (payload.eventType === 'UPDATE') {
-               setConversations(prev => {
-                  const idx = prev.findIndex(c => c.id === payload.new.id)
-                  if (idx === -1) return [payload.new, ...prev]
-                  const arr = [...prev]
-                  arr[idx] = { ...prev[idx], ...payload.new }
-                  return arr.sort((a, b) => new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime())
-               })
-            }
-         })
-         .subscribe()
 
-      const msgChan = supabase
-         .channel('buyer_messages_channel')
-         .on('postgres_changes', {
-            event: '*',
-            schema: 'public',
-            table: 'messages',
-         }, async (payload) => {
-            const newMsg = payload.new as any
-            if (!newMsg) return
-
-            // Check if this message belongs to one of our conversations
-            const belongsToUs = conversations.some(c => c.id === newMsg.conversation_id)
-            if (!belongsToUs) return
-
-            if (payload.eventType === 'INSERT') {
-               if (newMsg.conversation_id === activeConversationId) {
-                  setMessages(prev => {
-                     if (prev.find(m => m.id === newMsg.id)) return prev
-                     return [...prev, newMsg]
-                  })
-                  if (newMsg.sender_type === 'vendor' && newMsg.status === 'sent') {
-                     await markMessagesDelivered(newMsg.conversation_id, 'vendor')
-                  }
-                  setTimeout(() => scrollToBottom('smooth'), 100)
-               }
-
-               setConversations(prev => {
-                  const idx = prev.findIndex(c => c.id === newMsg.conversation_id)
-                  if (idx === -1) return prev
-                  const arr = [...prev]
-                  arr[idx] = { 
-                     ...arr[idx], 
-                     last_message_content: newMsg.content,
-                     last_message_at: newMsg.created_at,
-                     last_sender_type: newMsg.sender_type,
-                     buyer_unread_count: (newMsg.conversation_id !== activeConversationId && newMsg.sender_type === 'vendor')
-                        ? (arr[idx].buyer_unread_count || 0) + 1
-                        : arr[idx].buyer_unread_count
-                  }
-                  return arr.sort((a, b) => new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime())
-               })
-            } else if (payload.eventType === 'UPDATE') {
-               if (newMsg.conversation_id === activeConversationId) {
-                  setMessages(prev => prev.map(m => m.id === newMsg.id ? newMsg : m))
+            if (activeConversationId) {
+               const mRes = await fetch(`/api/messages?conversationId=${activeConversationId}`)
+               if (mRes.ok) {
+                  const mData = await mRes.json()
+                  setMessages(mData)
                }
             }
-         })
-         .subscribe()
+         } catch (err) {
+            console.error('Polling error:', err)
+         }
+      }, 10000)
 
-      return () => {
-         supabase.removeChannel(convChan)
-         supabase.removeChannel(msgChan)
-      }
-   }, [userId, activeConversationId, conversations, supabase])
+      return () => clearInterval(interval)
+   }, [userId, activeConversationId, conversations])
 
    // 3. Load messages when active conversation changes
    useEffect(() => {
@@ -277,21 +203,19 @@ function MessagesContent() {
                c.id === activeConversationId ? { ...c, buyer_unread_count: 0 } : c
             ))
 
-            const { data } = await supabase
-               .from('messages')
-               .select('*')
-               .eq('conversation_id', activeConversationId)
-               .order('created_at', { ascending: true })
-
-            setMessages(data || [])
-
-            // Mark vendor messages as seen if they're delivered
-            const deliveredFromVendor = (data || [])
-               .filter(m => m.sender_type === 'vendor' && m.status !== 'seen')
-               .map(m => m.id)
-
-            if (deliveredFromVendor.length > 0) {
-               await markMessagesSeen(deliveredFromVendor)
+            const res = await fetch(`/api/messages?conversationId=${activeConversationId}`)
+            if (res.ok) {
+               const data = await res.json()
+               setMessages(data || [])
+               
+               // Mark as seen
+               const unreadIds = data
+                  .filter((m: any) => m.sender_type === 'vendor' && m.status !== 'seen')
+                  .map((m: any) => m.id)
+               
+               if (unreadIds.length > 0) {
+                  await markMessagesSeen(unreadIds)
+               }
             }
 
             setTimeout(() => scrollToBottom('auto'), 50)
@@ -303,7 +227,7 @@ function MessagesContent() {
       }
 
       loadMessages()
-   }, [activeConversationId, userId, supabase])
+   }, [activeConversationId, userId])
 
    const handleSend = async (e: React.FormEvent) => {
       e.preventDefault()

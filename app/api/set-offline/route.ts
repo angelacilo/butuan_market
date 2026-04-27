@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+import { db } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(request: NextRequest) {
@@ -13,29 +13,18 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const supabase = await createClient()
     const now = new Date().toISOString()
 
     if (type === 'buyer') {
-      const { error } = await supabase
-        .from('buyer_profiles')
-        .update({
-          is_online: false,
-          last_seen_at: now
-        })
-        .eq('user_id', userId)
-
-      if (error) throw error
+      await db.query(
+        'UPDATE buyer_profiles SET is_online = false, last_seen_at = ? WHERE user_id = ?',
+        [now, userId]
+      )
     } else if (type === 'vendor') {
-      const { error } = await supabase
-        .from('vendors')
-        .update({
-          is_online: false,
-          last_seen_at: now
-        })
-        .eq('user_id', userId)
-
-      if (error) throw error
+      await db.query(
+        'UPDATE vendors SET is_online = false, last_seen_at = ? WHERE user_id = ?',
+        [now, userId]
+      )
     }
 
     return NextResponse.json({ success: true })

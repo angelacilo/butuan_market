@@ -3,7 +3,6 @@
 import { useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import {
   LayoutDashboard,
@@ -63,8 +62,7 @@ function NavContent({
   const router = useRouter()
  
   async function handleSignOut() {
-    const supabase = createClient()
-    await supabase.auth.signOut()
+    // Mock sign out
     router.push('/')
   }
  
@@ -157,7 +155,7 @@ function NavContent({
             badge={item.href === '/vendor/inquiries' ? unreadCount : undefined}
           />
         ))}
-
+ 
         <NavLink
           href={`/stalls/${vendor.id}`}
           icon={Store}

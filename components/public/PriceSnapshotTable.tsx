@@ -16,7 +16,7 @@ export default function PriceSnapshotTable({ listings }: PriceSnapshotTableProps
     )
   }
 
-  const prices = listings.map((s) => s.price)
+  const prices = listings.map((s) => Number(s.price))
   const minPrice = Math.min(...prices)
 
   return (
@@ -59,7 +59,7 @@ export default function PriceSnapshotTable({ listings }: PriceSnapshotTableProps
                         isMin && 'text-green-700 dark:text-green-500'
                       )}
                     >
-                      ₱{item.price.toFixed(2)}
+                      ₱{Number(item.price).toFixed(2)}
                     </span>
                     {isMin && (
                       <span className="ml-3 inline-block rounded-lg bg-green-100 dark:bg-green-500/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-green-700 dark:text-green-500 shadow-sm shadow-green-200/50">

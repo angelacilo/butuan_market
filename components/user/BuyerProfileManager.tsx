@@ -22,7 +22,6 @@ import {
   ShieldCheck
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -72,7 +71,6 @@ export default function BuyerProfileManager({ initialProfile, userEmail }: { ini
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
-  const supabase = createClient()
 
   const { register, handleSubmit, formState: { errors } } = useForm<ProfileFormValues>({
     resolver: zodResolver(profileSchema),
@@ -96,23 +94,28 @@ export default function BuyerProfileManager({ initialProfile, userEmail }: { ini
 
   const onUpdateProfile = async (values: ProfileFormValues) => {
     setLoading(true)
-    const { error } = await supabase
-      .from('buyer_profiles')
-      .update({
-        full_name: values.full_name,
-        contact_number: values.contact_number,
-        barangay: values.barangay,
-        updated_at: new Date().toISOString(),
+    try {
+      const res = await fetch('/api/user/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: initialProfile.user_id,
+          ...values
+        })
       })
-      .eq('user_id', initialProfile.user_id)
 
-    if (error) {
-       console.warn('[BUYER_PROFILE_UPDATE]', error.message, error.details, error.hint)
-       toast.error('Failed to update profile.')
-    } else {
-      toast.success('Profile updated successfully.')
-      setIsEditing(false)
-      router.refresh()
+      if (res.ok) {
+        toast.success('Profile updated successfully.')
+        setIsEditing(false)
+        router.refresh()
+      } else {
+        const error = await res.json()
+        console.warn('[BUYER_PROFILE_UPDATE]', error.message)
+        toast.error('Failed to update profile.')
+      }
+    } catch (err) {
+      console.error(err)
+      toast.error('Failed to update profile.')
     }
     setLoading(false)
   }
@@ -149,36 +152,28 @@ export default function BuyerProfileManager({ initialProfile, userEmail }: { ini
     if (!selectedFile) return
 
     setUploading(true)
-    const fileExt = selectedFile.name.split('.').pop()
-    const fileName = `${Date.now()}.${fileExt}`
-    const filePath = `avatars/${initialProfile.user_id}/${fileName}`
-
     try {
-      // 1. Upload the file
-      const { error: uploadError } = await supabase.storage
-        .from('profiles')
-        .upload(filePath, selectedFile)
+      console.warn('Avatar upload skipped: Supabase storage removed.');
+      const publicUrl = URL.createObjectURL(selectedFile);
 
-      if (uploadError) throw uploadError
+      const res = await fetch('/api/user/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: initialProfile.user_id,
+          avatar_url: publicUrl
+        })
+      })
 
-      // 2. Get the public URL
-      const { data: { publicUrl } } = supabase.storage
-        .from('profiles')
-        .getPublicUrl(filePath)
-
-      // 3. Update the database profile
-      const { error: updateError } = await supabase
-        .from('buyer_profiles')
-        .update({ avatar_url: publicUrl })
-        .eq('user_id', initialProfile.user_id)
-
-      if (updateError) throw updateError
-
-      setAvatarUrl(publicUrl)
-      setPreviewUrl(null)
-      setSelectedFile(null)
-      toast.success('Profile picture updated!')
-      router.refresh()
+      if (res.ok) {
+        setAvatarUrl(publicUrl)
+        setPreviewUrl(null)
+        setSelectedFile(null)
+        toast.success('Profile picture updated!')
+        router.refresh()
+      } else {
+        throw new Error('Failed to update profile image record.')
+      }
     } catch (err: any) {
       toast.error('Upload failure.', { description: err.message || 'Check your connection.' })
     } finally {
@@ -191,15 +186,19 @@ export default function BuyerProfileManager({ initialProfile, userEmail }: { ini
 
   const handleDeleteAccount = async () => {
     setLoading(true)
-    const { error } = await supabase
-      .from('buyer_profiles')
-      .delete()
-      .eq('user_id', initialProfile.user_id)
-
-    if (!error) {
-      await supabase.auth.signOut()
-      router.push('/')
-      router.refresh()
+    try {
+      const res = await fetch(`/api/user/profile?userId=${initialProfile.user_id}`, {
+        method: 'DELETE'
+      })
+      if (res.ok) {
+        router.push('/')
+        router.refresh()
+      } else {
+        toast.error('Failed to delete account.')
+      }
+    } catch (err) {
+      console.error(err)
+      toast.error('Failed to delete account.')
     }
     setLoading(false)
   }

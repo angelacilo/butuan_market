@@ -76,7 +76,7 @@ export function PriceCompareTable({ listings }: PriceCompareTableProps) {
                   <div className="flex flex-col items-end">
                     <div className="flex items-baseline gap-1">
                       <span className={`text-2xl font-black tabular-nums transition-all ${isLowest ? 'text-green-600' : isHighest ? 'text-red-600' : 'text-gray-900 group-hover:scale-110'}`}>
-                        ₱{listing.price.toFixed(2)}
+                        ₱{Number(listing.price).toFixed(2)}
                       </span>
                       <span className="text-[10px] font-black text-gray-400 uppercase">/ {listing.products.unit}</span>
                     </div>

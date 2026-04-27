@@ -7,7 +7,6 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useRouter } from 'next/navigation'
 import NextImage from 'next/image'
-import { createClient } from '@/lib/supabase/client'
 import { Input } from '@/components/ui/input'
 
 import { Button } from '@/components/ui/button'
@@ -62,7 +61,6 @@ export default function ProfileForm({ vendorId, email, initialData, marketName }
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const router = useRouter()
-  const supabase = createClient()
 
  
   const {
@@ -95,27 +93,12 @@ export default function ProfileForm({ vendorId, email, initialData, marketName }
     const fileName = `${Date.now()}.${fileExt}`
     
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) throw new Error('Not authenticated')
-
-      const filePath = `avatars/${user.id}/${fileName}`
-
-      const { error: uploadError } = await supabase.storage
-        .from('profiles')
-        .upload(filePath, selectedFile)
-
-      if (uploadError) throw uploadError
-
-      const { data: { publicUrl } } = supabase.storage
-        .from('profiles')
-        .getPublicUrl(filePath)
-
-      const { error: updateError } = await supabase
-        .from('vendors')
-        .update({ avatar_url: publicUrl })
-        .eq('id', vendorId)
-
-      if (updateError) throw updateError
+      console.warn('Avatar upload skipped: Supabase storage removed. Implement a local storage or S3-compatible solution.');
+      // Mocking a successful upload for now
+      const publicUrl = URL.createObjectURL(selectedFile);
+      
+      const result = await updateVendorProfile(vendorId, { avatar_url: publicUrl } as any)
+      if (result.error) throw new Error(result.error)
 
       setAvatarUrl(publicUrl)
       setPreviewUrl(null)

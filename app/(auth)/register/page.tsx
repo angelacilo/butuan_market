@@ -1,16 +1,12 @@
 import { Suspense } from 'react'
-import { createClient } from '@/lib/supabase/server'
+import { db } from '@/lib/db'
 import RegisterForm from '@/components/auth/RegisterForm'
  
 export default async function RegisterPage() {
-  const supabase = await createClient()
-  
-  // Fetch active markets for the vendor registration dropdown
-  const { data: markets } = await supabase
-    .from('markets')
-    .select('id, name')
-    .eq('is_active', true)
-    .order('name')
+  // Fetch active markets for the vendor registration dropdown from MySQL
+  const [markets]: any = await db.query(
+    'SELECT id, name FROM markets WHERE is_active = 1 ORDER BY name'
+  )
  
   return (
     <div className="flex flex-col items-center justify-center p-4 w-full">

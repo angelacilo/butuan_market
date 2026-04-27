@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button'
 import { MapPin, Store, DoorClosed, Star, Sparkles, TrendingUp, Info, ShoppingBasket, Check } from 'lucide-react'
 import InquiryTrigger from './InquiryTrigger'
 import { addToCanvass } from '@/lib/actions/canvass'
-import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
 import { SearchListing } from './SearchResultsWrapper'
@@ -32,11 +31,21 @@ export default function SearchResultsGrid({
   onClearFilters,
 }: SearchResultsGridProps) {
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'info' } | null>(null)
-  const supabase = createClient()
-
   const handleAddToCanvass = async (listing: any) => {
-    const { data: { session } } = await supabase.auth.getSession()
-    if (!session) {
+    try {
+      const resSession = await fetch('/api/user/me')
+      if (!resSession.ok) {
+        setToast({ message: 'Please login to use canvass', type: 'info' })
+        setTimeout(() => setToast(null), 2000)
+        return
+      }
+      const session = await resSession.json()
+      if (!session || !session.id) {
+        setToast({ message: 'Please login to use canvass', type: 'info' })
+        setTimeout(() => setToast(null), 2000)
+        return
+      }
+    } catch (e) {
       setToast({ message: 'Please login to use canvass', type: 'info' })
       setTimeout(() => setToast(null), 2000)
       return
@@ -120,7 +129,7 @@ export default function SearchResultsGrid({
               Cheapest Price
             </span>
             <span className="text-xl font-black text-green-700 uppercase tracking-tighter flex items-center gap-2">
-              From &#8369;{currentLowestPrice.toFixed(2)}
+              From &#8369;{Number(currentLowestPrice).toFixed(2)}
               <Sparkles className="w-4 h-4 text-green-500" />
             </span>
           </div>
